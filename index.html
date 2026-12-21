@@ -96,6 +96,7 @@ const TAU = Math.PI * 2;
 const rad = d => d * Math.PI / 180;
 const deg = r => r * 180 / Math.PI;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
 const norm360 = d => { d %= 360; return d < 0 ? d + 360 : d; };
 const COMPASS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 const compass = d => COMPASS[Math.round(norm360(d) / 22.5) % 16];
@@ -149,8 +150,8 @@ for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
   if (score > best.d) best = { x, z, d: score };
 }
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: !isTouch });
+renderer.setPixelRatio(isTouch ? Math.min(devicePixelRatio || 1, 1.5) : Math.min(devicePixelRatio || 1, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -191,6 +192,9 @@ new THREE.RGBELoader().load('./vendor/quarry.hdr', texture => {
 const waterNormals = new THREE.TextureLoader().load('./vendor/waternormals.jpg', t => {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
 });
+const foamMaskTex = new THREE.TextureLoader().load('./vendor/textures/foam_mask.jpg', t => {
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+});
 const oceanShader = {
   uniforms: {
     color: { value: null },
@@ -200,9 +204,13 @@ const oceanShader = {
     uNormalMap: { value: waterNormals },
     uSunDir: { value: sunDir.clone() },
     uDeepColor: { value: new THREE.Color(0x0a4f7d) },
+    uShallowColor: { value: new THREE.Color(0x2aa7a0) },
     uFogColor: { value: FOG_COLOR },
     uFogNear: { value: 1400 },
-    uFogFar: { value: 2900 }
+    uFogFar: { value: 2900 },
+    uIslandPos: { value: ISLANDS.map(is => new THREE.Vector3(is.x, 0, is.z)) },
+    uIslandR: { value: ISLANDS.map(is => is.r * 1.15) },
+    uFoamMap: { value: foamMaskTex }
   },
   vertexShader: `
     uniform mat4 textureMatrix;
@@ -246,7 +254,11 @@ const oceanShader = {
     uniform float uTime;
     uniform vec3 uSunDir;
     uniform vec3 uDeepColor;
+    uniform vec3 uShallowColor;
     uniform vec3 uFogColor;
+    uniform sampler2D uFoamMap;
+    uniform vec3 uIslandPos[15];
+    uniform float uIslandR[15];
     uniform float uFogNear;
     uniform float uFogFar;
     varying vec4 vReflectCoord;
@@ -265,13 +277,21 @@ const oceanShader = {
       reflection *= vec3(0.75, 0.88, 1.0);
       float fres = pow(1.0 - max(dot(N, V), 0.0), 5.0);
       fres = mix(0.02, 0.6, fres);
-      vec3 col = mix(uDeepColor, reflection, fres);
+      float dIsland = 100000.0;
+      for(int i=0;i<15;i++){
+        dIsland = min(dIsland, distance(vWorldPos.xz, uIslandPos[i].xz) - uIslandR[i]);
+      }
+      float shallow = 1.0 - smoothstep(0.0, 700.0, dIsland);
+      vec3 baseWater = mix(uDeepColor, uShallowColor, shallow);
+      vec3 col = mix(baseWater, reflection, fres);
       vec3 H = normalize(uSunDir + V);
       float spec = pow(max(dot(N, H), 0.0), 500.0);
       col += vec3(1.0, 0.95, 0.85) * spec * 1.2;
-      float fn = texture2D(uNormalMap, vWorldPos.xz * 0.35 + vec2(uTime*0.03, 0.0)).r;
-      float foam = smoothstep(0.65, 1.0, vCrest) * smoothstep(0.3, 0.75, fn);
-      col = mix(col, vec3(0.92, 0.95, 0.96), foam * 0.45);
+      float fn = texture2D(uFoamMap, vWorldPos.xz * 0.05 + vec2(uTime*0.01, 0.0)).r;
+      float crestFoam = smoothstep(0.55, 0.95, vCrest) * smoothstep(0.25, 0.7, fn);
+      float shoreFoam = (1.0 - smoothstep(0.0, 30.0, abs(dIsland - 15.0))) * texture2D(uFoamMap, vWorldPos.xz * 0.08 + vec2(0.0, uTime*0.02)).r;
+      float foam = max(crestFoam, shoreFoam * 0.8);
+      col = mix(col, vec3(0.92, 0.95, 0.96), foam * 0.6);
       float fogFactor = smoothstep(uFogNear, uFogFar, distance(cameraPosition, vWorldPos));
       col = mix(col, uFogColor, fogFactor);
       gl_FragColor = vec4(col, 1.0);
@@ -280,16 +300,22 @@ const oceanShader = {
     }
   `
 };
-const water = new THREE.Reflector(new THREE.PlaneGeometry(6000, 6000, 512, 512), {
+const WATER_SEG = isTouch ? 256 : 512;
+const water = new THREE.Reflector(new THREE.PlaneGeometry(6000, 6000, WATER_SEG, WATER_SEG), {
   clipBias: 0.003,
-  textureWidth: 512,
-  textureHeight: 512,
+  textureWidth: isTouch ? 256 : 512,
+  textureHeight: isTouch ? 256 : 512,
   color: 0x7f7f7f,
   shader: oceanShader
 });
 water.rotation.x = -Math.PI / 2;
 water.position.set(worldW / 2, 0, worldH / 2);
 scene.add(water);
+if (isTouch) {
+  const origOBR = water.onBeforeRender;
+  let rf = 0;
+  water.onBeforeRender = function () { if (rf++ % 3 === 0) origOBR.apply(this, arguments); };
+}
 const outerSea = new THREE.Mesh(
   new THREE.PlaneGeometry(400000, 400000).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ color: FOG_COLOR })
@@ -328,6 +354,7 @@ const islandMaterials = [
   pbrMaterial(loadPBRSet('grass')),
   pbrMaterial(loadPBRSet('rock'))
 ];
+for (const m of islandMaterials) m.vertexColors = true;
 const foamTex = (() => {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
@@ -343,8 +370,23 @@ const foamTex = (() => {
   return new THREE.CanvasTexture(c);
 })();
 
+function hash2(x, y) {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+function valueNoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  return lerp(lerp(hash2(xi, yi), hash2(xi + 1, yi), u), lerp(hash2(xi, yi + 1), hash2(xi + 1, yi + 1), u), v);
+}
+function fbm(x, y, oct) {
+  let sum = 0, amp = 0.5, f = 1;
+  for (let i = 0; i < oct; i++) { sum += amp * valueNoise(x * f, y * f); f *= 2; amp *= 0.5; }
+  return sum;
+}
 function islandEdge(is, ang) {
-  return 1 + 0.18 * Math.sin(ang * 3 + is.seed) + 0.12 * Math.sin(ang * 5 + is.seed * 2) + 0.08 * Math.sin(ang * 8 + is.seed * 3);
+  return 1 + (fbm(Math.cos(ang) * 2.5 + is.seed, Math.sin(ang) * 2.5 + is.seed, 4) - 0.5) * 0.7;
 }
 function islandHeight(is, x, z) {
   const dx = x - is.x, dz = z - is.z;
@@ -354,20 +396,22 @@ function islandHeight(is, x, z) {
   if (d < Re) {
     const t = d / Re;
     let h = is.h * Math.pow(1 - t * t, 1.25);
-    h += is.h * 0.06 * Math.sin(ang * 7 + is.seed) * (1 - t) * Math.sin(t * 9 + is.seed);
-    h += is.h * 0.03 * Math.sin(ang * 13 + is.seed * 2) * (1 - t) * Math.sin(t * 17 + is.seed * 3);
+    h += is.h * 0.35 * (fbm(x / (is.r * 0.5) + is.seed, z / (is.r * 0.5) + is.seed, 5) - 0.5) * (1 - t);
     return h;
   }
   return Math.max(-12 * (d - Re) / (is.r * 0.3), -45);
 }
 
 function buildIsland(is) {
-  const RINGS = 40, SEGS = 96;
-  const pos = [], uv = [], vertMat = [];
+  const RINGS = isTouch ? 32 : 40, SEGS = isTouch ? 64 : 96;
+  const pos = [], uv = [], vertMat = [], colors = [];
   const pushVertex = (x, z) => {
     const h = islandHeight(is, x, z);
     pos.push(x, h, z);
     uv.push(x / 10, z / 10);
+    const wet = h < 1.2 ? 0.78 + 0.22 * Math.max(h, 0) / 1.2 : 1;
+    const shade = wet * (0.92 + 0.16 * hash2(x * 0.3, z * 0.3));
+    colors.push(shade, shade, shade);
     const e = 2;
     const hx = (islandHeight(is, x + e, z) - islandHeight(is, x - e, z)) / (2 * e);
     const hz = (islandHeight(is, x, z + e) - islandHeight(is, x, z - e)) / (2 * e);
@@ -412,6 +456,7 @@ function buildIsland(is) {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setAttribute('uv2', new THREE.Float32BufferAttribute(uv.slice(), 2));
   geo.setIndex(sorted);
@@ -420,36 +465,6 @@ function buildIsland(is) {
   const mesh = new THREE.Mesh(geo, islandMaterials);
   scene.add(mesh);
 
-  const foam = new THREE.Mesh(
-    new THREE.RingGeometry(is.r * 1.05, is.r * 1.55, 64).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map:foamTex, transparent:true, depthWrite:false, opacity:0.8 })
-  );
-  foam.position.set(is.x, 0.4, is.z);
-  scene.add(foam);
-
-  if (is.r >= 250) {
-    const count = Math.min(80, Math.floor(is.r / 10));
-    const coneGeo = new THREE.ConeGeometry(1, 1, 7);
-    coneGeo.translate(0, 0.5, 0);
-    const trees = new THREE.InstancedMesh(coneGeo, new THREE.MeshStandardMaterial({ color:0x3c5a2e, roughness:1 }), count);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
-    let placed = 0, tries = 0;
-    while (placed < count && tries < count * 20) {
-      tries++;
-      const ang = Math.random() * TAU;
-      const rr = Math.sqrt(Math.random()) * is.r * 0.72;
-      const x = is.x + Math.cos(ang) * rr, z = is.z + Math.sin(ang) * rr;
-      const h = islandHeight(is, x, z);
-      if (h < 4 || h > is.h * 0.8) continue;
-      const th = 5 + Math.random() * 7;
-      p.set(x, h - 0.5, z);
-      sc.set(1.6 + Math.random(), th, 1.6 + Math.random());
-      m.compose(p, q, sc);
-      trees.setMatrixAt(placed++, m);
-    }
-    trees.count = placed;
-    scene.add(trees);
-  }
 }
 ISLANDS.forEach(buildIsland);
 
@@ -622,7 +637,7 @@ function update(dt, t) {
   for (const is of ISLANDS) {
     const dx = boat.x - is.x, dz = boat.z - is.z;
     const d = Math.hypot(dx, dz) || 1;
-    const shore = is.r * 1.2;
+    const shore = is.r * 1.35;
     if (d < shore) {
       boat.x = is.x + dx / d * shore;
       boat.z = is.z + dz / d * shore;
@@ -672,7 +687,7 @@ function frame() {
     boatGroup.rotation.y = rad(boat.heading);
   }
   updateCamera(dt);
-  const seg = 6000 / 512;
+  const seg = 6000 / WATER_SEG;
   water.position.x = Math.round(camera.position.x / seg) * seg;
   water.position.z = Math.round(camera.position.z / seg) * seg;
   renderer.render(scene, camera);
@@ -700,10 +715,19 @@ if (isTouch) {
     const k = btn.dataset.key;
     const on = e => { e.preventDefault(); keys[k] = true; };
     const off = e => { e.preventDefault(); keys[k] = false; };
-    btn.addEventListener('pointerdown', on);
-    btn.addEventListener('pointerup', off);
-    btn.addEventListener('pointercancel', off);
-    btn.addEventListener('pointerleave', off);
+    if (typeof PointerEvent !== 'undefined') {
+      btn.addEventListener('pointerdown', on);
+      btn.addEventListener('pointerup', off);
+      btn.addEventListener('pointercancel', off);
+      btn.addEventListener('pointerleave', off);
+    } else {
+      btn.addEventListener('touchstart', on, { passive:false });
+      btn.addEventListener('touchend', off);
+      btn.addEventListener('touchcancel', off);
+      btn.addEventListener('mousedown', on);
+      btn.addEventListener('mouseup', off);
+      btn.addEventListener('mouseleave', off);
+    }
   });
 }
 </script>
