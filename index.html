@@ -130,11 +130,11 @@ renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.7;
+renderer.toneMappingExposure = 0.55;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const FOG_COLOR = new THREE.Color(0xcfe0ea);
+const FOG_COLOR = new THREE.Color(0xa8cbe4);
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1, 600000);
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
@@ -142,13 +142,13 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
 });
 
-const sunDir = new THREE.Vector3().setFromSphericalCoords(1, rad(90 - 32), rad(135));
+const sunDir = new THREE.Vector3().setFromSphericalCoords(1, rad(90 - 50), rad(135));
 const sky = new THREE.Sky();
 sky.scale.setScalar(450000);
-sky.material.uniforms['turbidity'].value = 8;
-sky.material.uniforms['rayleigh'].value = 2.5;
-sky.material.uniforms['mieCoefficient'].value = 0.005;
-sky.material.uniforms['mieDirectionalG'].value = 0.8;
+sky.material.uniforms['turbidity'].value = 2.5;
+sky.material.uniforms['rayleigh'].value = 3.5;
+sky.material.uniforms['mieCoefficient'].value = 0.002;
+sky.material.uniforms['mieDirectionalG'].value = 0.75;
 sky.material.uniforms['sunPosition'].value.copy(sunDir);
 scene.add(sky);
 
