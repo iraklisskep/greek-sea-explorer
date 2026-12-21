@@ -182,13 +182,13 @@ addEventListener('resize', () => {
   if (composer) composer.setSize(innerWidth, innerHeight);
 });
 
-const sunDir = new THREE.Vector3().setFromSphericalCoords(1, rad(90 - 50), rad(135));
+const sunDir = new THREE.Vector3().setFromSphericalCoords(1, rad(90 - 65), rad(135));
 const sky = new THREE.Sky();
 sky.scale.setScalar(450000);
-sky.material.uniforms['turbidity'].value = 2.5;
-sky.material.uniforms['rayleigh'].value = 3.5;
-sky.material.uniforms['mieCoefficient'].value = 0.002;
-sky.material.uniforms['mieDirectionalG'].value = 0.75;
+sky.material.uniforms['turbidity'].value = 1.8;
+sky.material.uniforms['rayleigh'].value = 4.5;
+sky.material.uniforms['mieCoefficient'].value = 0.001;
+sky.material.uniforms['mieDirectionalG'].value = 0.7;
 sky.material.uniforms['sunPosition'].value.copy(sunDir);
 scene.add(sky);
 
@@ -545,6 +545,132 @@ ISLANDS.forEach(is => addRuin(is, is.name === 'Delos' ? 10 : 3));
   scene.add(g);
 }
 
+const shrubGeo = new THREE.IcosahedronGeometry(1, 1);
+const shrubMat = new THREE.MeshStandardMaterial({ color:0x5a6e3a, roughness:1 });
+const trunkGeo = new THREE.CylinderGeometry(0.15, 0.25, 1, 6);
+trunkGeo.translate(0, 0.5, 0);
+const trunkMat = new THREE.MeshStandardMaterial({ color:0x5b4632, roughness:1 });
+const canopyGeo = new THREE.IcosahedronGeometry(1, 1);
+const canopyMat = new THREE.MeshStandardMaterial({ color:0x4a5f33, roughness:1 });
+let shrubMax = 0, treeMax = 0;
+for (const is of ISLANDS) {
+  shrubMax += Math.min(400, Math.floor(is.r / 3));
+  if (is.r >= 200) treeMax += Math.min(120, Math.floor(is.r / 12));
+}
+const shrubs = new THREE.InstancedMesh(shrubGeo, shrubMat, shrubMax);
+const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeMax);
+const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, treeMax * 3);
+let shrubN = 0, treeN = 0, canopyN = 0;
+const vegM = new THREE.Matrix4(), vegQ = new THREE.Quaternion(), vegP = new THREE.Vector3(), vegS = new THREE.Vector3();
+const vegC = new THREE.Color();
+for (const is of ISLANDS) {
+  const nShrubs = Math.min(400, Math.floor(is.r / 3));
+  for (let i = 0; i < nShrubs && shrubN < shrubMax; i++) {
+    const ang = Math.random() * TAU;
+    const rr = Math.sqrt(Math.random()) * is.r * 0.85;
+    const x = is.x + Math.cos(ang) * rr, z = is.z + Math.sin(ang) * rr;
+    const h = islandHeight(is, x, z);
+    if (h < 2 || h > is.h * 0.85) continue;
+    const s = 1 + Math.random() * 2;
+    vegP.set(x, h - 0.2, z);
+    vegS.set(s, s * (0.5 + Math.random() * 0.5), s);
+    vegM.compose(vegP, vegQ, vegS);
+    shrubs.setMatrixAt(shrubN, vegM);
+    vegC.setRGB(0.75 + Math.random() * 0.25, 0.85 + Math.random() * 0.15, 0.6 + Math.random() * 0.2);
+    shrubs.setColorAt(shrubN, vegC);
+    shrubN++;
+  }
+  if (is.r >= 200) {
+    const nTrees = Math.min(120, Math.floor(is.r / 12));
+    for (let i = 0; i < nTrees && treeN < treeMax; i++) {
+      const ang = Math.random() * TAU;
+      const rr = Math.sqrt(Math.random()) * is.r * 0.75;
+      const x = is.x + Math.cos(ang) * rr, z = is.z + Math.sin(ang) * rr;
+      const h = islandHeight(is, x, z);
+      if (h < 3 || h > is.h * 0.75) continue;
+      const th = 2 + Math.random() * 2.5;
+      vegP.set(x, h - 0.2, z); vegS.set(1, th, 1);
+      vegM.compose(vegP, vegQ, vegS);
+      trunks.setMatrixAt(treeN, vegM);
+      for (let b = 0; b < 3 && canopyN < treeMax * 3; b++) {
+        const cs = 1.5 + Math.random() * 1.5;
+        vegP.set(x + (Math.random() - 0.5) * 2, h - 0.2 + th + cs * 0.4, z + (Math.random() - 0.5) * 2);
+        vegS.set(cs, cs * 0.8, cs);
+        vegM.compose(vegP, vegQ, vegS);
+        canopies.setMatrixAt(canopyN, vegM);
+        vegC.setRGB(0.7 + Math.random() * 0.3, 0.8 + Math.random() * 0.2, 0.55 + Math.random() * 0.25);
+        canopies.setColorAt(canopyN, vegC);
+        canopyN++;
+      }
+      treeN++;
+    }
+  }
+}
+shrubs.count = shrubN; trunks.count = treeN; canopies.count = canopyN;
+for (const m of [shrubs, trunks, canopies]) { m.castShadow = usePost; m.receiveShadow = usePost; scene.add(m); }
+
+const houseGeo = new THREE.BoxGeometry(1, 1, 1);
+houseGeo.translate(0, 0.5, 0);
+const houseMat = new THREE.MeshStandardMaterial({ color:0xffffff, roughness:0.9 });
+const roofMat = new THREE.MeshStandardMaterial({ color:0xd8d4c8, roughness:0.9 });
+const domeGeo = new THREE.SphereGeometry(1, 16, 8, 0, TAU, 0, Math.PI / 2);
+const domeMat = new THREE.MeshStandardMaterial({ color:0x2a5d8f, roughness:0.6 });
+const houseM = [], roofM = [], domeM = [], houseC = [];
+const stM = new THREE.Matrix4(), stQ = new THREE.Quaternion(), stP = new THREE.Vector3(), stS = new THREE.Vector3(), stE = new THREE.Euler();
+const stC = new THREE.Color();
+function pushHouse(x, y, z, w, h, d, rot) {
+  stE.set(0, rot, 0); stQ.setFromEuler(stE);
+  stP.set(x, y, z); stS.set(w, h, d);
+  stM.compose(stP, stQ, stS);
+  houseM.push(stM.clone());
+  stP.set(x, y + h, z); stS.set(w * 1.08, 0.35, d * 1.08);
+  stM.compose(stP, stQ, stS);
+  roofM.push(stM.clone());
+  const shade = 0.9 + Math.random() * 0.1;
+  stC.setRGB(shade, shade * 0.99, shade * 0.95);
+  houseC.push(stC.clone());
+}
+function addSettlement(is) {
+  const clusters = is.r > 500 ? 3 : (is.r > 250 ? 2 : 1);
+  const perCluster = clamp(Math.floor(is.r / 8), 10, 35);
+  for (let c = 0; c < clusters; c++) {
+    let cx = 0, cz = 0, ch = 0, ok = false;
+    for (let t = 0; t < 30; t++) {
+      const ang = Math.random() * TAU, rr = Math.sqrt(Math.random()) * is.r * 0.6;
+      const x = is.x + Math.cos(ang) * rr, z = is.z + Math.sin(ang) * rr;
+      const h = islandHeight(is, x, z);
+      if (h > 2.5) { cx = x; cz = z; ch = h; ok = true; break; }
+    }
+    if (!ok) continue;
+    pushHouse(cx, ch - 0.3, cz, 9, 6, 13, Math.random() * TAU);
+    stP.set(cx, ch - 0.3 + 6, cz); stS.set(4.5, 3.5, 4.5); stQ.identity();
+    stM.compose(stP, stQ, stS);
+    domeM.push(stM.clone());
+    pushHouse(cx + 7, ch - 0.3, cz + 4, 3, 11, 3, 0);
+    for (let i = 0; i < perCluster; i++) {
+      const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * 45;
+      const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+      const h = islandHeight(is, x, z);
+      if (h < 1.5) continue;
+      pushHouse(x, h - 0.3, z, 4 + Math.random() * 4, 3 + Math.random() * 2, 4 + Math.random() * 4, Math.random() * TAU);
+    }
+  }
+}
+ISLANDS.forEach(addSettlement);
+function makeInstances(geo, mat, matrices, colors) {
+  const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
+  for (let i = 0; i < matrices.length; i++) {
+    mesh.setMatrixAt(i, matrices[i]);
+    if (colors) mesh.setColorAt(i, colors[i]);
+  }
+  mesh.castShadow = usePost; mesh.receiveShadow = usePost;
+  scene.add(mesh);
+  return mesh;
+}
+makeInstances(houseGeo, houseMat, houseM, houseC);
+makeInstances(houseGeo, roofMat, roofM, null);
+makeInstances(domeGeo, domeMat, domeM, null);
+
 const boatGroup = new THREE.Group();
 boatGroup.rotation.order = 'YXZ';
 {
@@ -742,7 +868,7 @@ function updateCamera(dt) {
 if (usePost) {
   composer = new THREE.EffectComposer(renderer);
   composer.addPass(new THREE.RenderPass(scene, camera));
-  composer.addPass(new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.35, 0.5, 0.85));
+  composer.addPass(new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.25, 0.5, 1.0));
   composer.addPass(new THREE.ShaderPass(THREE.GammaCorrectionShader));
 }
 const clock = new THREE.Clock();
