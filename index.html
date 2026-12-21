@@ -28,6 +28,21 @@
   .card .keys b { color:#ffd97a; }
   .card button { background:#d9a441; color:#1c2733; border:none; border-radius:8px; padding:11px 26px; font-size:16px; font-weight:600; cursor:pointer; }
   .card button:hover { background:#ecc36a; }
+  #touch-controls { display:none; position:fixed; inset:0; pointer-events:none; z-index:15; }
+  #touch-controls.visible { display:block; }
+  #touch-controls button { pointer-events:auto; position:absolute; width:64px; height:64px; border-radius:50%; background:rgba(8,22,36,0.55); color:#ffd97a; border:1px solid rgba(255,217,122,0.5); font-size:22px; touch-action:none; user-select:none; -webkit-user-select:none; }
+  #btn-a { left:10px; bottom:10px; }
+  #btn-d { left:86px; bottom:10px; }
+  #btn-w { right:86px; bottom:10px; }
+  #btn-s { right:10px; bottom:10px; }
+  #tc-brake { left:50%; bottom:10px; transform:translateX(-50%); width:76px; font-size:13px; }
+  @media (max-width: 600px) {
+    #stats { font-size:12px; min-width:140px; padding:8px 10px; }
+    #count { font-size:12px; padding:8px 10px; }
+    #banner .b-title { font-size:22px; }
+    #banner .b-fact { font-size:13px; }
+    .card { padding:20px; max-width:90%; }
+  }
 </style>
 </head>
 <body>
@@ -38,6 +53,14 @@
 <div id="count" class="panel">🏝 Islands found: 0 / 15</div>
 <div id="hint" class="panel">W / S move · A / D steer · SPACE brake</div>
 <div id="banner"></div>
+
+<div id="touch-controls">
+  <button id="btn-a" data-key="a">◀</button>
+  <button id="btn-d" data-key="d">▶</button>
+  <button id="btn-w" data-key="w">▲</button>
+  <button id="btn-s" data-key="s">▼</button>
+  <button id="tc-brake" data-key=" ">BRAKE</button>
+</div>
 
 <div id="start" class="overlay">
   <div class="card">
@@ -76,6 +99,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const norm360 = d => { d %= 360; return d < 0 ? d + 360 : d; };
 const COMPASS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 const compass = d => COMPASS[Math.round(norm360(d) / 22.5) % 16];
+const isTouch = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
 
 const ISLANDS = [
   { name:'Santorini',  lat:36.393, lon:25.461, r:55,  fact:'A volcanic caldera — its crescent shape is what remains of an enormous eruption around 1600 BC.' },
@@ -125,8 +149,8 @@ for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
   if (score > best.d) best = { x, z, d: score };
 }
 
-const renderer = new THREE.WebGLRenderer({ antialias:true });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: !isTouch });
+renderer.setPixelRatio(isTouch ? 1 : Math.min(devicePixelRatio || 1, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -177,8 +201,10 @@ const oceanShader = {
     uSunDir: { value: sunDir.clone() },
     uDeepColor: { value: new THREE.Color(0x0a4f7d) },
     uFogColor: { value: FOG_COLOR },
-    uFogNear: { value: 1400 },
-    uFogFar: { value: 2900 }
+    uFogNear: { value: isTouch ? 900 : 1400 },
+    uFogFar: { value: isTouch ? 1900 : 2900 },
+    uUseReflection: { value: 1 },
+    uSkyColor: { value: new THREE.Color(0x9fc4e8) }
   },
   vertexShader: `
     uniform mat4 textureMatrix;
@@ -225,6 +251,8 @@ const oceanShader = {
     uniform vec3 uFogColor;
     uniform float uFogNear;
     uniform float uFogFar;
+    uniform float uUseReflection;
+    uniform vec3 uSkyColor;
     varying vec4 vReflectCoord;
     varying vec3 vWorldPos;
     varying vec3 vNormalW;
@@ -237,7 +265,8 @@ const oceanShader = {
       vec3 V = normalize(cameraPosition - vWorldPos);
       vec2 uv = vReflectCoord.xy / vReflectCoord.w;
       uv += N.xz * 0.08;
-      vec3 reflection = pow(texture2D(tDiffuse, uv).rgb, vec3(2.2));
+      vec3 reflTex = pow(texture2D(tDiffuse, uv).rgb, vec3(2.2));
+      vec3 reflection = mix(uSkyColor, reflTex, uUseReflection);
       reflection *= vec3(0.75, 0.88, 1.0);
       float fres = pow(1.0 - max(dot(N, V), 0.0), 5.0);
       fres = mix(0.02, 0.6, fres);
@@ -256,16 +285,22 @@ const oceanShader = {
     }
   `
 };
-const water = new THREE.Reflector(new THREE.PlaneGeometry(6000, 6000, 512, 512), {
+const WATER_SIZE = isTouch ? 4000 : 6000;
+const WATER_SEG = isTouch ? 192 : 512;
+const water = new THREE.Reflector(new THREE.PlaneGeometry(WATER_SIZE, WATER_SIZE, WATER_SEG, WATER_SEG), {
   clipBias: 0.003,
-  textureWidth: 512,
-  textureHeight: 512,
+  textureWidth: isTouch ? 256 : 512,
+  textureHeight: isTouch ? 256 : 512,
   color: 0x7f7f7f,
   shader: oceanShader
 });
 water.rotation.x = -Math.PI / 2;
 water.position.set(worldW / 2, 0, worldH / 2);
 scene.add(water);
+if (isTouch) {
+  water.onBeforeRender = function () {};
+  water.material.uniforms['uUseReflection'].value = 0;
+}
 const outerSea = new THREE.Mesh(
   new THREE.PlaneGeometry(400000, 400000).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ color: FOG_COLOR })
@@ -338,7 +373,7 @@ function islandHeight(is, x, z) {
 }
 
 function buildIsland(is) {
-  const RINGS = 40, SEGS = 96;
+  const RINGS = isTouch ? 24 : 40, SEGS = isTouch ? 48 : 96;
   const pos = [], uv = [], vertMat = [];
   const pushVertex = (x, z) => {
     const h = islandHeight(is, x, z);
@@ -404,7 +439,7 @@ function buildIsland(is) {
   scene.add(foam);
 
   if (is.r >= 250) {
-    const count = Math.min(80, Math.floor(is.r / 10));
+    const count = Math.min(isTouch ? 30 : 80, Math.floor(is.r / 10));
     const coneGeo = new THREE.ConeGeometry(1, 1, 7);
     coneGeo.translate(0, 0.5, 0);
     const trees = new THREE.InstancedMesh(coneGeo, new THREE.MeshStandardMaterial({ color:0x3c5a2e, roughness:1 }), count);
@@ -648,7 +683,7 @@ function frame() {
     boatGroup.rotation.y = rad(boat.heading);
   }
   updateCamera(dt);
-  const seg = 6000 / 512;
+  const seg = WATER_SIZE / WATER_SEG;
   water.position.x = Math.round(camera.position.x / seg) * seg;
   water.position.z = Math.round(camera.position.z / seg) * seg;
   renderer.render(scene, camera);
@@ -668,6 +703,20 @@ document.getElementById('btn-start').addEventListener('click', () => {
   state = 'sailing';
 });
 document.getElementById('btn-again').addEventListener('click', () => location.reload());
+
+if (isTouch) {
+  document.getElementById('touch-controls').classList.add('visible');
+  document.getElementById('hint').style.display = 'none';
+  document.querySelectorAll('#touch-controls button').forEach(btn => {
+    const k = btn.dataset.key;
+    const on = e => { e.preventDefault(); keys[k] = true; };
+    const off = e => { e.preventDefault(); keys[k] = false; };
+    btn.addEventListener('pointerdown', on);
+    btn.addEventListener('pointerup', off);
+    btn.addEventListener('pointercancel', off);
+    btn.addEventListener('pointerleave', off);
+  });
+}
 </script>
 </body>
 </html>
