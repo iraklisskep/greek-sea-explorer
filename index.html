@@ -3,96 +3,53 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Aegean Explorer — Boat Simulator</title>
+<title>Aegean Explorer 3D</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
   html,body { width:100%; height:100%; overflow:hidden; background:#0b1c2c; font-family:system-ui,-apple-system,sans-serif; }
-  #game { display:block; width:100%; height:100%; cursor:crosshair; }
-  .panel { position:fixed; background:rgba(8,22,36,0.78); border:1px solid rgba(255,255,255,0.16); border-radius:10px; color:#e9f0f6; padding:10px 12px; backdrop-filter:blur(4px); }
-  #stats { top:10px; left:10px; width:220px; font-size:13px; }
-  #stats .row { display:flex; justify-content:space-between; margin:3px 0; }
-  #stats .row span { color:#9fb6c8; }
-  #stats b { font-weight:600; }
-  #trim { width:180px; height:16px; margin:6px 0; display:block; }
-  #status { min-height:16px; margin-top:6px; font-size:12px; color:#ffcf7a; }
-  #rose { top:10px; right:10px; padding:4px; }
-  #logbook { left:10px; bottom:10px; width:330px; max-height:210px; overflow:hidden; font-size:12px; }
-  #logbook .lb-title { color:#ffd97a; font-family:Georgia,serif; font-size:14px; margin-bottom:6px; }
-  #logbook .entry { margin:5px 0; line-height:1.35; color:#d5e2ec; }
-  #logbook .entry b { color:#fff; }
-  #mapbox { right:10px; bottom:10px; padding:8px; text-align:center; }
-  #minimap { display:block; border-radius:6px; }
-  #mapbox.big #minimap { width:440px; height:auto; }
-  #progress { margin-top:6px; font-size:12px; color:#ffd97a; }
-  #banner { position:fixed; top:14%; left:50%; transform:translateX(-50%); text-align:center; opacity:0; transition:opacity 0.6s; pointer-events:none; max-width:520px; }
+  canvas { display:block; }
+  .panel { position:fixed; background:rgba(8,22,36,0.65); border:1px solid rgba(255,255,255,0.18); border-radius:10px; color:#eef4f8; padding:10px 14px; backdrop-filter:blur(4px); }
+  #stats { top:10px; left:10px; font-size:14px; min-width:170px; }
+  #stats .row { display:flex; justify-content:space-between; gap:18px; margin:3px 0; }
+  #stats .row span { color:#a9c2d4; }
+  #count { top:10px; right:10px; font-size:14px; color:#ffd97a; }
+  #hint { bottom:10px; left:50%; transform:translateX(-50%); font-size:13px; color:#e8f0f6; white-space:nowrap; }
+  #banner { position:fixed; top:12%; left:50%; transform:translateX(-50%); text-align:center; opacity:0; transition:opacity 0.6s; pointer-events:none; max-width:560px; }
   #banner.show { opacity:1; }
-  #banner .b-title { font-family:Georgia,serif; font-size:30px; color:#ffd97a; text-shadow:0 2px 12px #000; }
-  #banner .b-fact { margin-top:8px; font-size:15px; color:#e9f0f6; text-shadow:0 1px 8px #000; line-height:1.4; }
-  .overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(4,12,24,0.82); z-index:20; }
+  #banner .b-title { font-family:Georgia,serif; font-size:32px; color:#ffd97a; text-shadow:0 2px 14px #000; }
+  #banner .b-fact { margin-top:8px; font-size:16px; color:#f0f6fa; text-shadow:0 1px 8px #000; line-height:1.4; }
+  .overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(4,12,24,0.55); z-index:20; }
   .overlay.hidden { display:none; }
-  .card { max-width:560px; background:rgba(10,26,42,0.95); border:1px solid rgba(255,255,255,0.2); border-radius:14px; padding:28px 32px; color:#e9f0f6; text-align:center; }
-  .card h1 { font-family:Georgia,serif; color:#ffd97a; font-size:34px; margin-bottom:6px; }
+  .card { max-width:540px; background:rgba(10,26,42,0.92); border:1px solid rgba(255,255,255,0.22); border-radius:14px; padding:28px 32px; color:#eef4f8; text-align:center; }
+  .card h1 { font-family:Georgia,serif; color:#ffd97a; font-size:34px; margin-bottom:8px; }
   .card h2 { font-family:Georgia,serif; color:#ffd97a; font-size:28px; margin-bottom:10px; }
-  .card p { margin:10px 0; line-height:1.5; font-size:14px; color:#cfe0ec; }
-  .card .keys { display:grid; grid-template-columns:auto auto; gap:5px 14px; margin:14px auto; font-size:13px; text-align:left; width:max-content; }
+  .card p { margin:10px 0; line-height:1.5; font-size:14px; color:#d4e2ec; }
+  .card .keys { display:grid; grid-template-columns:auto auto; gap:6px 16px; margin:16px auto; font-size:14px; text-align:left; width:max-content; }
   .card .keys b { color:#ffd97a; }
-  .card button, #controls-bar button, #mute { background:#d9a441; color:#1c2733; border:none; border-radius:8px; padding:10px 22px; font-size:15px; font-weight:600; cursor:pointer; }
-  .card button:hover, #controls-bar button:hover { background:#ecc36a; }
-  #controls-bar { position:fixed; bottom:10px; left:50%; transform:translateX(-50%); display:flex; gap:6px; z-index:10; }
-  #controls-bar button { padding:6px 12px; font-size:12px; background:rgba(8,22,36,0.85); color:#ffd97a; border:1px solid rgba(255,217,122,0.4); }
-  #mute { position:fixed; top:10px; right:116px; padding:6px 10px; font-size:14px; z-index:11; background:rgba(8,22,36,0.85); color:#ffd97a; border:1px solid rgba(255,217,122,0.4); }
-  #help { top:130px; left:10px; width:240px; font-size:12px; line-height:1.6; z-index:12; }
-  #help.hidden { display:none; }
-  #help b { color:#ffd97a; }
+  .card button { background:#d9a441; color:#1c2733; border:none; border-radius:8px; padding:11px 26px; font-size:16px; font-weight:600; cursor:pointer; }
+  .card button:hover { background:#ecc36a; }
 </style>
 </head>
 <body>
-<canvas id="game"></canvas>
-
 <div id="stats" class="panel">
   <div class="row"><span>Speed</span><b id="u-speed">0.0 kn</b></div>
   <div class="row"><span>Heading</span><b id="u-head">0° N</b></div>
-  <div class="row"><span>Sail</span><b id="u-sail">50%</b></div>
-  <canvas id="trim" width="180" height="16"></canvas>
-  <div class="row"><span>Wind</span><b id="u-wind">–</b></div>
-  <div id="status"></div>
 </div>
-<canvas id="rose" class="panel" width="96" height="96"></canvas>
-<button id="mute" title="Toggle sound">🔊</button>
-<div id="help" class="panel hidden">
-  <b>Controls</b><br>
-  A / D or ← / →&nbsp; steer<br>
-  W / S or ↑ / ↓&nbsp; trim sails (turns auto-trim off)<br>
-  T&nbsp; toggle auto-trim<br>
-  SPACE&nbsp; anchor / weigh anchor<br>
-  M&nbsp; enlarge chart<br>
-  H&nbsp; toggle this help<br><br>
-  <b>Sailing tips</b><br>
-  You cannot sail closer than ~40° to the wind. Bear away to build speed. Keep the sail marker inside the green band on the trim bar.
-</div>
-<div id="logbook" class="panel"><div class="lb-title">📖 Ship's log</div><div id="log-entries"></div></div>
-<div id="mapbox" class="panel"><canvas id="minimap" width="220" height="180"></canvas><div id="progress"></div></div>
+<div id="count" class="panel">🏝 Islands found: 0 / 15</div>
+<div id="hint" class="panel">W / S move · A / D steer · SPACE brake</div>
 <div id="banner"></div>
-<div id="controls-bar">
-  <button id="btn-help">H Help</button>
-  <button id="btn-map">M Chart</button>
-  <button id="btn-auto">T Auto-trim</button>
-  <button id="btn-anchor">␣ Anchor</button>
-</div>
 
 <div id="start" class="overlay">
   <div class="card">
-    <h1>⚓ Aegean Explorer</h1>
-    <p>Chart the islands of the Greek Sea.</p>
-    <p>You have an old boat, a shifting wind and a blank chart. Fifteen islands are unmarked — sail the Aegean, sight each one and fill your log.</p>
+    <h1>⚓ Aegean Explorer 3D</h1>
+    <p>Chart the islands of the Greek Sea from the helm of your boat.</p>
+    <p>Fifteen islands are waiting to be discovered. Sail between them, enjoy the sea and fill your log.</p>
     <div class="keys">
+      <b>W · ↑</b><span>Forward</span>
+      <b>S · ↓</b><span>Reverse</span>
       <b>A / D · ← / →</b><span>Steer</span>
-      <b>W / S · ↑ / ↓</b><span>Trim sails</span>
-      <b>T</b><span>Auto-trim on/off</span>
-      <b>SPACE</b><span>Anchor</span>
-      <b>M</b><span>Enlarge chart</span>
+      <b>SPACE</b><span>Brake</span>
     </div>
-    <p>You cannot sail within ~40° of the wind — bear away to gather way. Mind the trim bar: keep your sail setting in the green band for full power.</p>
     <button id="btn-start">Set sail</button>
   </div>
 </div>
@@ -100,12 +57,13 @@
 <div id="victory" class="overlay hidden">
   <div class="card">
     <h2>🏝 Chart complete!</h2>
-    <p>You sighted all fifteen islands of the Aegean.</p>
+    <p>You discovered all fifteen islands of the Aegean.</p>
     <p id="v-time"></p>
     <button id="btn-again">Sail again</button>
   </div>
 </div>
 
+<script src="./three.min.js"></script>
 <script>
 'use strict';
 const TAU = Math.PI * 2;
@@ -114,18 +72,8 @@ const deg = r => r * 180 / Math.PI;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const norm360 = d => { d %= 360; return d < 0 ? d + 360 : d; };
-const angDiff = (a, b) => { let d = norm360(a - b); if (d > 180) d -= 360; return d; };
-const KN = 7.5;
 const COMPASS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 const compass = d => COMPASS[Math.round(norm360(d) / 22.5) % 16];
-function mulberry32(seed) {
-  return function () {
-    let t = seed += 0x6D2B79F5;
-    t = Math.imul(t ^ t >>> 15, t | 1);
-    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
 
 const ISLANDS = [
   { name:'Santorini',  lat:36.393, lon:25.461, r:55,  fact:'A volcanic caldera — its crescent shape is what remains of an enormous eruption around 1600 BC.' },
@@ -145,154 +93,359 @@ const ISLANDS = [
   { name:'Rhodes',     lat:36.430, lon:28.217, r:80,  fact:'Site of the Colossus of Rhodes, one of the Seven Wonders of the Ancient World.' }
 ];
 
-const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-let viewW = innerWidth, viewH = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
-function resize() {
-  viewW = innerWidth; viewH = innerHeight;
-  dpr = Math.min(devicePixelRatio || 1, 2);
-  canvas.width = viewW * dpr; canvas.height = viewH * dpr;
-  canvas.style.width = viewW + 'px'; canvas.style.height = viewH + 'px';
-}
-addEventListener('resize', resize); resize();
-
-const S = 300, LON0 = 26.2, LAT0 = 36.6, KX = Math.cos(rad(36.6));
+const SCALE = 6;
+const S = 300 * SCALE, LON0 = 26.2, LAT0 = 36.6, KX = Math.cos(rad(36.6));
 let worldW = 0, worldH = 0;
 {
   let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
   for (const is of ISLANDS) {
     is.x = (is.lon - LON0) * KX * S;
-    is.y = (LAT0 - is.lat) * S;
-    minX = Math.min(minX, is.x - is.r * 2.2); maxX = Math.max(maxX, is.x + is.r * 2.2);
-    minY = Math.min(minY, is.y - is.r * 2.2); maxY = Math.max(maxY, is.y + is.r * 2.2);
+    is.z = (LAT0 - is.lat) * S;
+    is.r *= SCALE;
+    is.h = clamp(is.r * 0.22, 35, 260);
+    is.seed = Math.random() * 100;
+    is.found = false;
+    minX = Math.min(minX, is.x - is.r * 1.6); maxX = Math.max(maxX, is.x + is.r * 1.6);
+    minY = Math.min(minY, is.z - is.r * 1.6); maxY = Math.max(maxY, is.z + is.r * 1.6);
   }
-  const M = 260;
+  const M = 260 * SCALE;
   minX -= M; minY -= M; maxX += M; maxY += M;
-  for (const is of ISLANDS) { is.x -= minX; is.y -= minY; }
+  for (const is of ISLANDS) { is.x -= minX; is.z -= minY; }
   worldW = maxX - minX; worldH = maxY - minY;
 }
 
-const LAND_COLORS = ['#7d8c5a', '#8a9464', '#97a06b', '#7a8557', '#a39a6b', '#6f8358'];
-const HILL_COLORS = ['#5f6f45', '#6a7548', '#77804f', '#5c6a41'];
-function islandPaths(is, idx) {
-  const rand = mulberry32(9173 + idx * 131);
-  const harms = [];
-  for (let k = 0; k < 4; k++) harms.push({ f: 2 + k * 2 + ((rand() * 2) | 0), a: 0.13 / (k + 1), p: rand() * TAU });
-  const N = 54, raw = [];
-  let maxR = 0;
-  for (let i = 0; i < N; i++) {
-    const a = i / N * TAU; let rr = 1;
-    for (const h of harms) rr += h.a * Math.sin(h.f * a + h.p);
-    raw.push(rr); if (rr > maxR) maxR = rr;
-  }
-  const land = new Path2D(), sand = new Path2D(), hill = new Path2D();
-  for (let i = 0; i < N; i++) {
-    const a = i / N * TAU, rr = raw[i] / maxR;
-    const x = is.x + Math.cos(a) * rr * is.r, y = is.y + Math.sin(a) * rr * is.r;
-    if (i) land.lineTo(x, y); else land.moveTo(x, y);
-    const sx = is.x + Math.cos(a) * rr * is.r * 1.14, sy = is.y + Math.sin(a) * rr * is.r * 1.14;
-    if (i) sand.lineTo(sx, sy); else sand.moveTo(sx, sy);
-    const hx = is.x - is.r * 0.12 + Math.cos(a) * rr * is.r * 0.55;
-    const hy = is.y - is.r * 0.1 + Math.sin(a) * rr * is.r * 0.55;
-    if (i) hill.lineTo(hx, hy); else hill.moveTo(hx, hy);
-  }
-  land.closePath(); sand.closePath(); hill.closePath();
-  is.land = land; is.sand = sand; is.hill = hill;
-  is.landColor = LAND_COLORS[idx % LAND_COLORS.length];
-  is.hillColor = HILL_COLORS[idx % HILL_COLORS.length];
-  is.found = false;
-}
-ISLANDS.forEach(islandPaths);
-
-const seaCanvas = document.createElement('canvas');
-seaCanvas.width = worldW; seaCanvas.height = worldH;
-{
-  const sc = seaCanvas.getContext('2d');
-  const g = sc.createLinearGradient(0, 0, 0, worldH);
-  g.addColorStop(0, '#1a6389'); g.addColorStop(0.5, '#175a80'); g.addColorStop(1, '#114a6c');
-  sc.fillStyle = g; sc.fillRect(0, 0, worldW, worldH);
-  const rand = mulberry32(42);
-  for (let i = 0; i < 5000; i++) {
-    sc.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.025)' : 'rgba(0,20,40,0.03)';
-    sc.fillRect(rand() * worldW, rand() * worldH, 1 + rand() * 3, 1 + rand() * 2);
-  }
-}
-
-const fogCanvas = document.createElement('canvas');
-fogCanvas.width = worldW; fogCanvas.height = worldH;
-const fctx = fogCanvas.getContext('2d');
-fctx.fillStyle = 'rgba(4,12,24,0.95)';
-fctx.fillRect(0, 0, worldW, worldH);
-function reveal(x, y, r) {
-  fctx.save();
-  fctx.globalCompositeOperation = 'destination-out';
-  const g = fctx.createRadialGradient(x, y, r * 0.5, x, y, r);
-  g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-  fctx.fillStyle = g;
-  fctx.beginPath(); fctx.arc(x, y, r, 0, TAU); fctx.fill();
-  fctx.restore();
-}
-
-let best = { x: worldW / 2, y: worldH / 2, d: -1e9 };
+let best = { x: worldW / 2, z: worldH / 2, d: -1e9 };
 for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
-  const x = worldW * i / 10, y = worldH * j / 10;
+  const x = worldW * i / 10, z = worldH * j / 10;
   let d = 1e9;
-  for (const is of ISLANDS) d = Math.min(d, Math.hypot(x - is.x, y - is.y) - is.r);
-  const score = d - Math.hypot(x - worldW / 2, y - worldH / 2) * 0.15;
-  if (score > best.d) best = { x, y, d: score };
+  for (const is of ISLANDS) d = Math.min(d, Math.hypot(x - is.x, z - is.z) - is.r);
+  const score = d - Math.hypot(x - worldW / 2, z - worldH / 2) * 0.9;
+  if (score > best.d) best = { x, z, d: score };
 }
-let avgX = 0, avgY = 0;
-for (const is of ISLANDS) { avgX += is.x; avgY += is.y; }
-avgX /= ISLANDS.length; avgY /= ISLANDS.length;
 
-const boat = { x: best.x, y: best.y, heading: norm360(deg(Math.atan2(avgX - best.x, -(avgY - best.y)))), speed: 0, rudder: 0, sail: 0.5, anchored: false };
-const wind = { from: 290, speed: 14 };
-const cam = { x: boat.x, y: boat.y };
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+const scene = new THREE.Scene();
+const FOG_COLOR = new THREE.Color(0xcfe0ea);
+scene.fog = new THREE.Fog(FOG_COLOR, 3500, 17000);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 45000);
+
+const SUN_DIR = new THREE.Vector3(0.42, 0.55, 0.35).normalize();
+scene.add(new THREE.HemisphereLight(0xbfd9ea, 0x5a6a4a, 0.75));
+const sun = new THREE.DirectionalLight(0xfff2dd, 1.1);
+sun.position.copy(SUN_DIR).multiplyScalar(1000);
+scene.add(sun);
+
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  depthWrite: false,
+  uniforms: {
+    uTop: { value: new THREE.Color(0x2f6fb2) },
+    uHorizon: { value: FOG_COLOR }
+  },
+  vertexShader: `
+    varying vec3 vPos;
+    void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }
+  `,
+  fragmentShader: `
+    uniform vec3 uTop; uniform vec3 uHorizon;
+    varying vec3 vPos;
+    void main(){
+      float h = normalize(vPos).y;
+      float t = smoothstep(-0.04, 0.55, h);
+      gl_FragColor = vec4(mix(uHorizon, uTop, t), 1.0);
+    }
+  `
+});
+const sky = new THREE.Mesh(new THREE.SphereGeometry(20000, 32, 16), skyMat);
+scene.add(sky);
+
+function radialTexture(inner, outer) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  grad.addColorStop(0, inner); grad.addColorStop(1, outer);
+  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+  map: radialTexture('rgba(255,244,214,1)', 'rgba(255,244,214,0)'),
+  transparent: true, depthWrite: false, fog: false
+}));
+sunSprite.scale.set(2600, 2600, 1);
+scene.add(sunSprite);
+
+const WAVES = [
+  { dx:1.0, dz:0.25, amp:0.55, len:65, om:0.9733 },
+  { dx:0.75, dz:-0.65, amp:0.35, len:38, om:1.2730 },
+  { dx:-0.35, dz:1.0, amp:0.20, len:21, om:1.7123 },
+  { dx:0.55, dz:0.85, amp:0.10, len:12, om:2.2653 }
+];
+for (const w of WAVES) { const l = Math.hypot(w.dx, w.dz); w.dx /= l; w.dz /= l; w.k = TAU / w.len; }
+function waveH(x, z, t) {
+  let h = 0;
+  for (const w of WAVES) h += w.amp * Math.sin((w.dx * x + w.dz * z) * w.k + t * w.om);
+  return h;
+}
+
+const waterUniforms = {
+  uTime: { value: 0 },
+  uSunDir: { value: SUN_DIR },
+  uDeep: { value: new THREE.Color(0x0b3d5c) },
+  uShallow: { value: new THREE.Color(0x2aa7a0) },
+  uSky: { value: new THREE.Color(0xbcd7e8) },
+  uFogColor: { value: FOG_COLOR },
+  uFogNear: { value: 3500 },
+  uFogFar: { value: 17000 },
+  uIslandPos: { value: ISLANDS.map(is => new THREE.Vector3(is.x, 0, is.z)) },
+  uIslandR: { value: ISLANDS.map(is => is.r) }
+};
+const waterMat = new THREE.ShaderMaterial({
+  uniforms: waterUniforms,
+  vertexShader: `
+    uniform float uTime;
+    varying vec3 vWorld;
+    varying vec3 vNormalW;
+    void main(){
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      float h = 0.0; float dhdx = 0.0; float dhdz = 0.0;
+      vec2 d; float k; float ph; float c;
+      d = normalize(vec2(1.0, 0.25)); k = 6.2831853/65.0; ph = dot(d, wp.xz)*k + uTime*0.9733;
+      h += 0.55*sin(ph); c = 0.55*k*cos(ph); dhdx += c*d.x; dhdz += c*d.y;
+      d = normalize(vec2(0.75, -0.65)); k = 6.2831853/38.0; ph = dot(d, wp.xz)*k + uTime*1.2730;
+      h += 0.35*sin(ph); c = 0.35*k*cos(ph); dhdx += c*d.x; dhdz += c*d.y;
+      d = normalize(vec2(-0.35, 1.0)); k = 6.2831853/21.0; ph = dot(d, wp.xz)*k + uTime*1.7123;
+      h += 0.20*sin(ph); c = 0.20*k*cos(ph); dhdx += c*d.x; dhdz += c*d.y;
+      d = normalize(vec2(0.55, 0.85)); k = 6.2831853/12.0; ph = dot(d, wp.xz)*k + uTime*2.2653;
+      h += 0.10*sin(ph); c = 0.10*k*cos(ph); dhdx += c*d.x; dhdz += c*d.y;
+      wp.y += h;
+      vWorld = wp.xyz;
+      vNormalW = normalize(vec3(-dhdx, 1.0, -dhdz));
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `,
+  fragmentShader: `
+    uniform float uTime;
+    uniform vec3 uSunDir;
+    uniform vec3 uDeep;
+    uniform vec3 uShallow;
+    uniform vec3 uSky;
+    uniform vec3 uFogColor;
+    uniform float uFogNear;
+    uniform float uFogFar;
+    uniform vec3 uIslandPos[15];
+    uniform float uIslandR[15];
+    varying vec3 vWorld;
+    varying vec3 vNormalW;
+    void main(){
+      vec3 N = normalize(vNormalW);
+      float dhdx = 0.0; float dhdz = 0.0;
+      vec2 d; float k; float ph; float c;
+      d = normalize(vec2(0.8, 0.6)); k = 6.2831853/7.0; ph = dot(d, vWorld.xz)*k + uTime*2.9;
+      c = 0.07*k*cos(ph); dhdx += c*d.x; dhdz += c*d.y;
+      d = normalize(vec2(-0.5, 0.85)); k = 6.2831853/4.0; ph = dot(d, vWorld.xz)*k + uTime*3.6;
+      c = 0.04*k*cos(ph); dhdx += c*d.x; dhdz += c*d.y;
+      N = normalize(N + vec3(-dhdx, 0.0, -dhdz));
+      vec3 V = normalize(cameraPosition - vWorld);
+      float dIsland = 100000.0;
+      for(int i=0;i<15;i++){
+        dIsland = min(dIsland, distance(vWorld.xz, uIslandPos[i].xz) - uIslandR[i]);
+      }
+      float shallow = 1.0 - smoothstep(0.0, 650.0, dIsland);
+      vec3 waterCol = mix(uDeep, uShallow, shallow);
+      float fres = pow(1.0 - max(dot(N,V),0.0), 4.0);
+      vec3 col = mix(waterCol, uSky, clamp(fres,0.0,1.0)*0.75);
+      vec3 H = normalize(uSunDir + V);
+      float spec = pow(max(dot(N,H),0.0), 400.0);
+      col += vec3(1.0,0.92,0.8) * spec * 1.5;
+      float foam = 1.0 - smoothstep(0.0, 45.0, abs(dIsland-18.0));
+      float fn = 0.5 + 0.5*sin(vWorld.x*0.35 + vWorld.z*0.27 + uTime*2.0)*sin(vWorld.z*0.31 - uTime*1.3);
+      col = mix(col, vec3(0.92,0.95,0.96), foam*fn*0.55);
+      float fogFactor = smoothstep(uFogNear, uFogFar, distance(cameraPosition, vWorld));
+      col = mix(col, uFogColor, fogFactor);
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `
+});
+const waterGeo = new THREE.PlaneGeometry(worldW * 1.6, worldH * 1.6, 400, 400);
+waterGeo.rotateX(-Math.PI / 2);
+const water = new THREE.Mesh(waterGeo, waterMat);
+water.position.set(worldW / 2, 0, worldH / 2);
+scene.add(water);
+
+function islandEdge(is, ang) {
+  return 1 + 0.18 * Math.sin(ang * 3 + is.seed) + 0.12 * Math.sin(ang * 5 + is.seed * 2) + 0.08 * Math.sin(ang * 8 + is.seed * 3);
+}
+function islandHeight(is, x, z) {
+  const dx = x - is.x, dz = z - is.z;
+  const d = Math.hypot(dx, dz);
+  const ang = Math.atan2(dz, dx);
+  const Re = is.r * islandEdge(is, ang);
+  if (d < Re) {
+    const t = d / Re;
+    let h = is.h * Math.pow(1 - t * t, 1.3);
+    h += is.h * 0.08 * Math.sin(ang * 7 + is.seed) * (1 - t) * Math.sin(t * 9 + is.seed);
+    return h;
+  }
+  return Math.max(-12 * (d - Re) / (is.r * 0.3), -45);
+}
+
+function buildIsland(is) {
+  const RINGS = 26, SEGS = 64;
+  const pos = [], col = [], idx = [];
+  const cSand = new THREE.Color(0xe8d9a0);
+  const cSandUnder = new THREE.Color(0xb5ab84);
+  const cGrass = new THREE.Color(0x6b7a45);
+  const cGrassDry = new THREE.Color(0x8a8a58);
+  const cRock = new THREE.Color(0x7a7168);
+  const tmp = new THREE.Color();
+  const hCenter = islandHeight(is, is.x, is.z);
+  pos.push(is.x, hCenter, is.z);
+  if (hCenter < is.h * 0.55) tmp.copy(cGrass).lerp(cGrassDry, 0.5);
+  else tmp.copy(cGrassDry).lerp(cRock, 0.5);
+  col.push(tmp.r, tmp.g, tmp.b);
+  for (let ring = 1; ring <= RINGS; ring++) {
+    const rad0 = is.r * 1.35 * ring / RINGS;
+    for (let s = 0; s < SEGS; s++) {
+      const ang = s / SEGS * TAU;
+      const rr = rad0 * islandEdge(is, ang);
+      const x = is.x + Math.cos(ang) * rr;
+      const z = is.z + Math.sin(ang) * rr;
+      const h = islandHeight(is, x, z);
+      pos.push(x, h, z);
+      if (h < 0) tmp.copy(cSandUnder);
+      else if (h < 1.2) tmp.copy(cSand);
+      else if (h < 5) tmp.copy(cSand).lerp(cGrass, (h - 1.2) / 3.8);
+      else if (h < is.h * 0.55) tmp.copy(cGrass).lerp(cGrassDry, 0.5 + 0.5 * Math.sin(ang * 11 + is.seed));
+      else tmp.copy(cGrassDry).lerp(cRock, clamp((h - is.h * 0.55) / (is.h * 0.45), 0, 1));
+      col.push(tmp.r, tmp.g, tmp.b);
+    }
+  }
+  for (let s = 0; s < SEGS; s++) idx.push(0, 1 + (s + 1) % SEGS, 1 + s);
+  for (let ring = 1; ring < RINGS; ring++) {
+    const a0 = 1 + (ring - 1) * SEGS, b0 = 1 + ring * SEGS;
+    for (let s = 0; s < SEGS; s++) {
+      const s1 = (s + 1) % SEGS;
+      idx.push(a0 + s, a0 + s1, b0 + s);
+      idx.push(a0 + s1, b0 + s1, b0 + s);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors:true, roughness:0.95, metalness:0 }));
+  scene.add(mesh);
+
+  if (is.r >= 250) {
+    const count = Math.min(60, Math.floor(is.r / 12));
+    const coneGeo = new THREE.ConeGeometry(1, 1, 7);
+    coneGeo.translate(0, 0.5, 0);
+    const trees = new THREE.InstancedMesh(coneGeo, new THREE.MeshStandardMaterial({ color:0x3c5a2e, roughness:1 }), count);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+    let placed = 0, tries = 0;
+    while (placed < count && tries < count * 20) {
+      tries++;
+      const ang = Math.random() * TAU;
+      const rr = Math.sqrt(Math.random()) * is.r * 0.72;
+      const x = is.x + Math.cos(ang) * rr, z = is.z + Math.sin(ang) * rr;
+      const h = islandHeight(is, x, z);
+      if (h < 4 || h > is.h * 0.8) continue;
+      const th = 5 + Math.random() * 6;
+      p.set(x, h - 0.5, z); sc.set(1.6 + Math.random(), th, 1.6 + Math.random());
+      m.compose(p, q, sc);
+      trees.setMatrixAt(placed++, m);
+    }
+    trees.count = placed;
+    scene.add(trees);
+  }
+}
+ISLANDS.forEach(buildIsland);
+
+const boatGroup = new THREE.Group();
+boatGroup.rotation.order = 'YXZ';
+{
+  const white = new THREE.MeshStandardMaterial({ color:0xf2efe6, roughness:0.5, metalness:0.1 });
+  const wood = new THREE.MeshStandardMaterial({ color:0x9a7b4f, roughness:0.8 });
+  const glass = new THREE.MeshStandardMaterial({ color:0x22384a, roughness:0.2, metalness:0.6 });
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.4, 9), white);
+  hull.position.y = 0.4; boatGroup.add(hull);
+  const bowGeo = new THREE.ConeGeometry(1.65, 3, 4);
+  bowGeo.rotateY(Math.PI / 4);
+  bowGeo.rotateX(Math.PI / 2);
+  const bow = new THREE.Mesh(bowGeo, white);
+  bow.position.set(0, 0.4, 4.5); bow.scale.set(1, 1, 0.85); boatGroup.add(bow);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.15, 8), wood);
+  deck.position.y = 1.12; boatGroup.add(deck);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.2, 3), white);
+  cabin.position.set(0, 1.8, -0.8); boatGroup.add(cabin);
+  const windows = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.5, 2.4), glass);
+  windows.position.set(0, 2.0, -0.8); boatGroup.add(windows);
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.8, 0.08), glass);
+  windshield.position.set(0, 1.95, 0.85); windshield.rotation.x = -0.35; boatGroup.add(windshield);
+}
+scene.add(boatGroup);
+
+function wakeTexture() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 256;
+  const g = c.getContext('2d');
+  const v = g.createLinearGradient(0, 0, 0, 256);
+  v.addColorStop(0, 'rgba(255,255,255,0.85)');
+  v.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = v; g.fillRect(0, 0, 64, 256);
+  g.globalCompositeOperation = 'destination-in';
+  const hgrad = g.createLinearGradient(0, 0, 64, 0);
+  hgrad.addColorStop(0, 'rgba(0,0,0,0)');
+  hgrad.addColorStop(0.5, 'rgba(0,0,0,1)');
+  hgrad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = hgrad; g.fillRect(0, 0, 64, 256);
+  return new THREE.CanvasTexture(c);
+}
+const wakeTex = wakeTexture();
+const wakes = [];
+for (const side of [-1, 1]) {
+  const geo = new THREE.PlaneGeometry(3.5, 32);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({ map:wakeTex, transparent:true, depthWrite:false, opacity:0, side:THREE.DoubleSide });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(side * 1.6, 0.15, -20);
+  mesh.rotation.y = side * -0.22;
+  boatGroup.add(mesh);
+  wakes.push(mesh);
+}
+const sternFoam = new THREE.Mesh(
+  new THREE.PlaneGeometry(5, 7).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ map:radialTexture('rgba(255,255,255,0.7)', 'rgba(255,255,255,0)'), transparent:true, depthWrite:false, opacity:0 })
+);
+sternFoam.position.set(0, 0.15, -5);
+boatGroup.add(sternFoam);
+
+const boat = { x: best.x, z: best.z, heading: 0, speed: 0 };
+{
+  let avgX = 0, avgZ = 0;
+  for (const is of ISLANDS) { avgX += is.x; avgZ += is.z; }
+  avgX /= ISLANDS.length; avgZ /= ISLANDS.length;
+  boat.heading = norm360(deg(Math.atan2(avgX - boat.x, avgZ - boat.z)));
+}
 const keys = {};
-let autoTrim = true, state = 'start', elapsed = 0, simT = 0;
-let foundCount = 0, agroundTimer = 0, edgeTimer = 0, shoal = false, offBow = 180;
-let wake = [], streaks = [], bannerTimer = null;
-for (let i = 0; i < 80; i++) streaks.push({ x: Math.random() * worldW, y: Math.random() * worldH });
-reveal(boat.x, boat.y, 300);
-
-let actx = null, muted = false;
-function initAudio() {
-  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-  if (actx.state === 'suspended') actx.resume();
-}
-function tone(freq, dur, type, vol, delay) {
-  if (muted || !actx) return;
-  const t0 = actx.currentTime + (delay || 0);
-  const o = actx.createOscillator(), g = actx.createGain();
-  o.type = type || 'sine'; o.frequency.value = freq;
-  g.gain.setValueAtTime(vol || 0.12, t0);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g); g.connect(actx.destination);
-  o.start(t0); o.stop(t0 + dur + 0.05);
-}
-function chime() { tone(523, 0.25); tone(659, 0.25, 'sine', 0.12, 0.12); tone(784, 0.45, 'sine', 0.12, 0.24); }
-
-const $ = id => document.getElementById(id);
-const elSpeed = $('u-speed'), elHead = $('u-head'), elSail = $('u-sail'), elWind = $('u-wind'), elStatus = $('status');
-const trimCtx = $('trim').getContext('2d');
-const roseCtx = $('rose').getContext('2d');
-const mm = $('minimap'), mmCtx = mm.getContext('2d');
-mm.height = Math.round(220 * worldH / worldW);
+let state = 'start', elapsed = 0, foundCount = 0, bannerTimer = null;
+const camTarget = new THREE.Vector3(boat.x, 2, boat.z);
 
 function showBanner(is) {
-  const b = $('banner');
+  const b = document.getElementById('banner');
   b.innerHTML = '<div class="b-title">⛵ Land sighted: ' + is.name + '</div><div class="b-fact">' + is.fact + '</div>';
   b.classList.add('show');
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => b.classList.remove('show'), 5200);
-}
-function addLog(is) {
-  const entries = $('log-entries');
-  const div = document.createElement('div');
-  div.className = 'entry';
-  div.innerHTML = '<b>' + is.name + '</b> — ' + is.fact;
-  entries.prepend(div);
-  while (entries.children.length > 6) entries.removeChild(entries.lastChild);
 }
 function fmtTime(s) {
   const m = Math.floor(s / 60), r = Math.floor(s % 60);
@@ -301,304 +454,116 @@ function fmtTime(s) {
 function checkDiscoveries() {
   for (const is of ISLANDS) {
     if (is.found) continue;
-    const d = Math.hypot(boat.x - is.x, boat.y - is.y);
-    if (d < is.r * 1.12 + 170) {
+    if (Math.hypot(boat.x - is.x, boat.z - is.z) < is.r + 250) {
       is.found = true; foundCount++;
-      showBanner(is); addLog(is); chime();
+      showBanner(is);
+      document.getElementById('count').textContent = '🏝 Islands found: ' + foundCount + ' / ' + ISLANDS.length;
       if (foundCount === ISLANDS.length) {
         state = 'won';
-        $('v-time').textContent = 'Your passage took ' + fmtTime(elapsed) + '.';
-        $('victory').classList.remove('hidden');
+        document.getElementById('v-time').textContent = 'Your passage took ' + fmtTime(elapsed) + '.';
+        document.getElementById('victory').classList.remove('hidden');
       }
     }
   }
 }
 
-function update(dt) {
-  simT += dt; elapsed += dt;
-  wind.from = norm360(290 + 25 * Math.sin(simT * 0.021) + 10 * Math.sin(simT * 0.047 + 1.3));
-  wind.speed = clamp(14 + 5 * Math.sin(simT * 0.033 + 0.7) + 2 * Math.sin(simT * 0.11), 6, 24);
-
-  let steer = 0;
+function update(dt, t) {
+  elapsed += dt;
+  let throttle = 0, steer = 0;
+  if (keys['w'] || keys['arrowup']) throttle += 1;
+  if (keys['s'] || keys['arrowdown']) throttle -= 1;
   if (keys['a'] || keys['arrowleft']) steer -= 1;
   if (keys['d'] || keys['arrowright']) steer += 1;
-  boat.rudder += (steer - boat.rudder) * Math.min(1, dt * 4);
 
-  let trimInput = 0;
-  if (keys['w'] || keys['arrowup']) trimInput += 1;
-  if (keys['s'] || keys['arrowdown']) trimInput -= 1;
-  if (trimInput !== 0) {
-    autoTrim = false;
-    boat.sail = clamp(boat.sail + trimInput * dt * 0.45, 0, 1);
-  } else if (autoTrim) {
-    const opt = clamp(0.12 + offBow / 180 * 0.85, 0.1, 0.97);
-    boat.sail = lerp(boat.sail, opt, 1 - Math.exp(-dt * 3));
-  }
+  const MAX_FWD = 30, MAX_REV = 8;
+  if (throttle > 0) boat.speed += 6 * dt;
+  else if (throttle < 0) boat.speed -= 8 * dt;
+  else boat.speed *= Math.exp(-dt * 0.55);
+  if (keys[' ']) boat.speed *= Math.exp(-dt * 3);
+  boat.speed = clamp(boat.speed, -MAX_REV, MAX_FWD);
 
-  const authority = clamp(boat.speed / 45, 0, 1);
-  boat.heading = norm360(boat.heading + boat.rudder * 55 * authority * dt);
+  const turnAuthority = clamp(Math.abs(boat.speed) / 6, 0, 1);
+  boat.heading = norm360(boat.heading + steer * 40 * turnAuthority * (boat.speed < 0 ? -1 : 1) * dt);
 
-  offBow = Math.abs(angDiff(wind.from, boat.heading));
-  let eff = 0;
-  if (offBow >= 38) {
-    const t = clamp((offBow - 38) / 142, 0, 1);
-    eff = (0.22 + 0.78 * Math.sin(t * Math.PI)) * clamp((offBow - 38) / 12, 0, 1);
-  }
-  const optimal = clamp(0.12 + offBow / 180 * 0.85, 0.1, 0.97);
-  const trimFactor = clamp(1 - Math.abs(boat.sail - optimal) * 1.6, 0.12, 1);
-  const targetPx = wind.speed * eff * trimFactor * 0.62 * KN;
-  if (boat.anchored) boat.speed *= Math.exp(-dt * 2.5);
-  else boat.speed += (targetPx - boat.speed) * (1 - Math.exp(-dt * 0.5));
+  const fx = Math.sin(rad(boat.heading)), fz = Math.cos(rad(boat.heading));
+  boat.x += fx * boat.speed * dt;
+  boat.z += fz * boat.speed * dt;
 
-  const hd = rad(boat.heading);
-  boat.x += Math.sin(hd) * boat.speed * dt;
-  boat.y += -Math.cos(hd) * boat.speed * dt;
+  boat.x = clamp(boat.x, 60, worldW - 60);
+  boat.z = clamp(boat.z, 60, worldH - 60);
 
-  edgeTimer = Math.max(0, edgeTimer - dt);
-  if (boat.x < 20 || boat.x > worldW - 20 || boat.y < 20 || boat.y > worldH - 20) {
-    boat.x = clamp(boat.x, 20, worldW - 20); boat.y = clamp(boat.y, 20, worldH - 20);
-    boat.speed *= 0.5; edgeTimer = 2.5;
-  }
-
-  agroundTimer = Math.max(0, agroundTimer - dt);
-  shoal = false;
   for (const is of ISLANDS) {
-    const dx = boat.x - is.x, dy = boat.y - is.y;
-    const d = Math.hypot(dx, dy) || 1;
-    const shore = is.r * 1.14;
+    const dx = boat.x - is.x, dz = boat.z - is.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const shore = is.r * 1.2;
     if (d < shore) {
       boat.x = is.x + dx / d * shore;
-      boat.y = is.y + dy / d * shore;
-      boat.speed *= 0.25;
-      if (agroundTimer <= 0) tone(70, 0.25, 'square', 0.08);
-      agroundTimer = 2;
-    } else if (d < shore * 1.35) shoal = true;
+      boat.z = is.z + dz / d * shore;
+      boat.speed *= 0.3;
+    }
   }
-
-  reveal(boat.x, boat.y, 200);
   checkDiscoveries();
 
-  if (boat.speed > 8 && !boat.anchored) {
-    if (Math.random() < dt * 14) {
-      wake.push({ x: boat.x - Math.sin(hd) * 22, y: boat.y + Math.cos(hd) * 22, r: 2, life: 0, max: 1.8 });
-      if (wake.length > 140) wake.shift();
-    }
-  }
-  for (let i = wake.length - 1; i >= 0; i--) {
-    const p = wake[i]; p.life += dt; p.r += 6 * dt;
-    if (p.life > p.max) wake.splice(i, 1);
-  }
+  const hC = waveH(boat.x, boat.z, t);
+  const hBow = waveH(boat.x + fx * 4, boat.z + fz * 4, t);
+  const hStern = waveH(boat.x - fx * 4, boat.z - fz * 4, t);
+  const rx = Math.cos(rad(boat.heading)), rz = -Math.sin(rad(boat.heading));
+  const hR = waveH(boat.x + rx * 1.6, boat.z + rz * 1.6, t);
+  const hL = waveH(boat.x - rx * 1.6, boat.z - rz * 1.6, t);
+  boatGroup.position.set(boat.x, hC + 0.35, boat.z);
+  boatGroup.rotation.y = rad(boat.heading);
+  boatGroup.rotation.x = -Math.atan2(hBow - hStern, 8);
+  boatGroup.rotation.z = clamp(Math.atan2(hL - hR, 3.2), -0.25, 0.25);
 
-  const wTo = rad(wind.from + 180), wx = Math.sin(wTo), wy = -Math.cos(wTo);
-  for (const p of streaks) {
-    p.x += wx * wind.speed * 2.2 * dt;
-    p.y += wy * wind.speed * 2.2 * dt;
-    if (p.x < -40) p.x = worldW + 40; if (p.x > worldW + 40) p.x = -40;
-    if (p.y < -40) p.y = worldH + 40; if (p.y > worldH + 40) p.y = -40;
-  }
-  updateHud();
+  const wakeOpacity = clamp(Math.abs(boat.speed) / 12, 0, 1) * 0.55;
+  for (const w of wakes) w.material.opacity = wakeOpacity;
+  sternFoam.material.opacity = wakeOpacity * 0.8;
+
+  document.getElementById('u-speed').textContent = (Math.abs(boat.speed) * 1.94384).toFixed(1) + ' kn';
+  document.getElementById('u-head').textContent = Math.round(boat.heading) + '° ' + compass(boat.heading);
 }
 
-function updateHud() {
-  elSpeed.textContent = (boat.speed / KN).toFixed(1) + ' kn';
-  elHead.textContent = Math.round(boat.heading) + '° ' + compass(boat.heading);
-  elSail.textContent = Math.round(boat.sail * 100) + '%' + (autoTrim ? ' auto' : '');
-  elWind.textContent = Math.round(wind.speed) + ' kn from ' + compass(wind.from);
-  if (agroundTimer > 0) elStatus.textContent = '⚠ Aground! Steer away and build speed to refloat.';
-  else if (edgeTimer > 0) elStatus.textContent = 'Edge of the chart — turn back.';
-  else if (shoal) elStatus.textContent = 'Shoal water — reef ahead!';
-  else if (offBow < 38 && boat.sail > 0.05 && !boat.anchored) elStatus.textContent = 'In irons: too close to the wind — bear away!';
-  else elStatus.textContent = '';
-  $('progress').textContent = 'Charted ' + foundCount + ' / ' + ISLANDS.length + ' islands · ' + fmtTime(elapsed);
-
-  const tc = trimCtx, tw = 180, th = 16;
-  tc.clearRect(0, 0, tw, th);
-  tc.fillStyle = 'rgba(255,255,255,0.12)'; tc.fillRect(0, 0, tw, th);
-  const optimal = clamp(0.12 + offBow / 180 * 0.85, 0.1, 0.97);
-  tc.fillStyle = 'rgba(90,220,130,0.45)';
-  tc.fillRect((optimal - 0.07) * tw, 0, 0.14 * tw, th);
-  const inBand = Math.abs(boat.sail - optimal) <= 0.07;
-  tc.fillStyle = inBand ? '#7dffa8' : '#ff8a7a';
-  tc.fillRect(boat.sail * tw - 2, 0, 4, th);
-
-  const rc = roseCtx;
-  rc.clearRect(0, 0, 96, 96);
-  rc.save(); rc.translate(48, 48);
-  rc.strokeStyle = 'rgba(255,255,255,0.35)';
-  rc.beginPath(); rc.arc(0, 0, 40, 0, TAU); rc.stroke();
-  rc.fillStyle = '#ffd97a'; rc.font = '10px Georgia'; rc.textAlign = 'center';
-  rc.fillText('N', 0, -44);
-  rc.save(); rc.rotate(rad(wind.from + 180));
-  rc.strokeStyle = '#7cc4ff'; rc.lineWidth = 3;
-  rc.beginPath(); rc.moveTo(0, 26); rc.lineTo(0, -24); rc.stroke();
-  rc.fillStyle = '#7cc4ff';
-  rc.beginPath(); rc.moveTo(0, -34); rc.lineTo(-6, -22); rc.lineTo(6, -22); rc.closePath(); rc.fill();
-  rc.restore();
-  rc.save(); rc.rotate(rad(boat.heading));
-  rc.strokeStyle = '#ffd97a'; rc.lineWidth = 2;
-  rc.beginPath(); rc.moveTo(0, 14); rc.lineTo(0, -14); rc.stroke();
-  rc.fillStyle = '#ffd97a';
-  rc.beginPath(); rc.moveTo(0, -20); rc.lineTo(-4, -12); rc.lineTo(4, -12); rc.closePath(); rc.fill();
-  rc.restore();
-  rc.restore();
-
-  const s = mm.width / worldW;
-  mmCtx.fillStyle = '#14506e'; mmCtx.fillRect(0, 0, mm.width, mm.height);
-  mmCtx.globalAlpha = 0.92;
-  mmCtx.drawImage(fogCanvas, 0, 0, mm.width, mm.height);
-  mmCtx.globalAlpha = 1;
-  for (const is of ISLANDS) {
-    if (!is.found) continue;
-    mmCtx.fillStyle = '#ffd97a';
-    mmCtx.beginPath(); mmCtx.arc(is.x * s, is.y * s, 3, 0, TAU); mmCtx.fill();
-  }
-  mmCtx.strokeStyle = 'rgba(255,255,255,0.4)';
-  mmCtx.lineWidth = 1;
-  mmCtx.strokeRect((cam.x - viewW / 2) * s, (cam.y - viewH / 2) * s, viewW * s, viewH * s);
-  mmCtx.save();
-  mmCtx.translate(boat.x * s, boat.y * s); mmCtx.rotate(rad(boat.heading));
-  mmCtx.fillStyle = '#ffffff';
-  mmCtx.beginPath(); mmCtx.moveTo(0, -5); mmCtx.lineTo(3.5, 4); mmCtx.lineTo(-3.5, 4); mmCtx.closePath(); mmCtx.fill();
-  mmCtx.restore();
+function updateCamera(dt) {
+  const fx = Math.sin(rad(boat.heading)), fz = Math.cos(rad(boat.heading));
+  const desired = new THREE.Vector3(boat.x - fx * 16, boatGroup.position.y + 5.5, boat.z - fz * 16);
+  camera.position.lerp(desired, 1 - Math.exp(-dt * 3.5));
+  const look = new THREE.Vector3(boat.x + fx * 8, boatGroup.position.y + 2, boat.z + fz * 8);
+  camTarget.lerp(look, 1 - Math.exp(-dt * 5));
+  camera.lookAt(camTarget);
 }
 
-function drawBoat() {
-  ctx.save();
-  ctx.translate(boat.x, boat.y);
-  ctx.rotate(rad(boat.heading));
-  const L = 26, W = 9;
-  ctx.beginPath();
-  ctx.moveTo(0, -L);
-  ctx.quadraticCurveTo(W * 0.9, -L * 0.35, W * 0.75, L * 0.45);
-  ctx.quadraticCurveTo(W * 0.5, L * 0.85, 0, L * 0.9);
-  ctx.quadraticCurveTo(-W * 0.5, L * 0.85, -W * 0.75, L * 0.45);
-  ctx.quadraticCurveTo(-W * 0.9, -L * 0.35, 0, -L);
-  ctx.closePath();
-  ctx.fillStyle = '#f4f1e8'; ctx.fill();
-  ctx.lineWidth = 1.5; ctx.strokeStyle = '#33404d'; ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(0, -L * 0.72);
-  ctx.quadraticCurveTo(W * 0.55, -L * 0.2, W * 0.45, L * 0.4);
-  ctx.quadraticCurveTo(W * 0.3, L * 0.62, 0, L * 0.66);
-  ctx.quadraticCurveTo(-W * 0.3, L * 0.62, -W * 0.45, L * 0.4);
-  ctx.quadraticCurveTo(-W * 0.55, -L * 0.2, 0, -L * 0.72);
-  ctx.closePath();
-  ctx.fillStyle = '#c9b18a'; ctx.fill();
-  ctx.fillStyle = '#e8e2d2';
-  ctx.fillRect(-4, -2, 8, 10);
-  ctx.strokeStyle = '#33404d'; ctx.lineWidth = 1;
-  ctx.strokeRect(-4, -2, 8, 10);
-  ctx.fillStyle = '#8a6f4d';
-  ctx.fillRect(-3.5, 10, 7, 5);
-  const side = angDiff(wind.from, boat.heading) > 0 ? -1 : 1;
-  const a = rad(8 + boat.sail * 65);
-  const bx = side * Math.sin(a) * 26, by = Math.cos(a) * 26;
-  ctx.beginPath();
-  ctx.moveTo(0, -6);
-  ctx.quadraticCurveTo(bx * 0.5 + side * 12 * (1 - boat.sail * 0.5), by * 0.5, bx, by);
-  ctx.lineTo(0, 6);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(250,250,244,0.92)'; ctx.fill();
-  ctx.strokeStyle = '#9a9a8a'; ctx.lineWidth = 1; ctx.stroke();
-  ctx.strokeStyle = '#6b4f2a'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(bx, by); ctx.stroke();
-  ctx.fillStyle = '#333';
-  ctx.beginPath(); ctx.arc(0, 0, 2.2, 0, TAU); ctx.fill();
-  if (boat.anchored) {
-    ctx.strokeStyle = '#c33'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(0, 20, 4, 0, TAU); ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function render(dt) {
-  const k = 1 - Math.exp(-dt * 4);
-  cam.x = lerp(cam.x, boat.x, k); cam.y = lerp(cam.y, boat.y, k);
-  if (worldW > viewW) cam.x = clamp(cam.x, viewW / 2, worldW - viewW / 2); else cam.x = worldW / 2;
-  if (worldH > viewH) cam.y = clamp(cam.y, viewH / 2, worldH - viewH / 2); else cam.y = worldH / 2;
-
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#0b1c2c';
-  ctx.fillRect(0, 0, viewW, viewH);
-  ctx.save();
-  ctx.translate(viewW / 2 - cam.x, viewH / 2 - cam.y);
-
-  ctx.drawImage(seaCanvas, 0, 0);
-
-  const wTo = rad(wind.from + 180), wx = Math.sin(wTo), wy = -Math.cos(wTo);
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  for (const p of streaks) {
-    if (p.x < cam.x - viewW / 2 - 30 || p.x > cam.x + viewW / 2 + 30 || p.y < cam.y - viewH / 2 - 30 || p.y > cam.y + viewH / 2 + 30) continue;
-    ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - wx * 14, p.y - wy * 14);
-  }
-  ctx.stroke();
-
-  for (const is of ISLANDS) {
-    if (is.x + is.r * 2.2 < cam.x - viewW / 2 || is.x - is.r * 2.2 > cam.x + viewW / 2 ||
-        is.y + is.r * 2.2 < cam.y - viewH / 2 || is.y - is.r * 2.2 > cam.y + viewH / 2) continue;
-    const g = ctx.createRadialGradient(is.x, is.y, is.r * 0.8, is.x, is.y, is.r * 2.1);
-    g.addColorStop(0, 'rgba(90,205,210,0.35)');
-    g.addColorStop(1, 'rgba(90,205,210,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(is.x, is.y, is.r * 2.1, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#e6d5a8'; ctx.fill(is.sand);
-    ctx.fillStyle = is.landColor; ctx.fill(is.land);
-    ctx.fillStyle = is.hillColor; ctx.fill(is.hill);
-    if (is.found) {
-      ctx.fillStyle = 'rgba(255,240,200,0.95)';
-      ctx.font = 'italic 14px Georgia'; ctx.textAlign = 'center';
-      ctx.fillText(is.name, is.x, is.y - is.r * 1.35 - 6);
-    }
-  }
-
-  for (const p of wake) {
-    ctx.fillStyle = 'rgba(255,255,255,' + (0.35 * (1 - p.life / p.max)).toFixed(3) + ')';
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill();
-  }
-
-  drawBoat();
-  ctx.drawImage(fogCanvas, 0, 0);
-  ctx.restore();
-}
-
-let last = performance.now();
-function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
-  if (state === 'sailing') update(dt);
-  render(dt);
+const clock = new THREE.Clock();
+let simT = 0;
+function frame() {
   requestAnimationFrame(frame);
+  const dt = Math.min(0.05, clock.getDelta());
+  simT += dt;
+  waterUniforms.uTime.value = simT;
+  if (state === 'sailing') update(dt, simT);
+  else {
+    boatGroup.position.set(boat.x, waveH(boat.x, boat.z, simT) + 0.35, boat.z);
+    boatGroup.rotation.y = rad(boat.heading);
+  }
+  updateCamera(dt);
+  sky.position.copy(camera.position);
+  sunSprite.position.copy(camera.position).addScaledVector(SUN_DIR, 18000);
+  renderer.render(scene, camera);
 }
-requestAnimationFrame(frame);
+camera.position.set(boat.x, 8, boat.z - 16);
+frame();
 
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
   keys[k] = true;
-  if (e.repeat) return;
-  if (k === ' ') { boat.anchored = !boat.anchored; tone(300, 0.08, 'sine', 0.05); }
-  if (k === 't') autoTrim = !autoTrim;
-  if (k === 'm') $('mapbox').classList.toggle('big');
-  if (k === 'h') $('help').classList.toggle('hidden');
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 
-$('btn-start').addEventListener('click', () => {
-  initAudio();
-  $('start').classList.add('hidden');
+document.getElementById('btn-start').addEventListener('click', () => {
+  document.getElementById('start').classList.add('hidden');
   state = 'sailing';
-  last = performance.now();
 });
-$('btn-again').addEventListener('click', () => location.reload());
-$('btn-help').addEventListener('click', () => $('help').classList.toggle('hidden'));
-$('btn-map').addEventListener('click', () => $('mapbox').classList.toggle('big'));
-$('btn-auto').addEventListener('click', () => { autoTrim = !autoTrim; });
-$('btn-anchor').addEventListener('click', () => { boat.anchored = !boat.anchored; });
-$('mute').addEventListener('click', () => {
-  muted = !muted;
-  $('mute').textContent = muted ? '🔇' : '🔊';
-});
+document.getElementById('btn-again').addEventListener('click', () => location.reload());
 </script>
 </body>
 </html>
