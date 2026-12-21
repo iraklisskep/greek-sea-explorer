@@ -149,8 +149,8 @@ for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
   if (score > best.d) best = { x, z, d: score };
 }
 
-const renderer = new THREE.WebGLRenderer({ antialias: !isTouch });
-renderer.setPixelRatio(isTouch ? 1 : Math.min(devicePixelRatio || 1, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -201,10 +201,8 @@ const oceanShader = {
     uSunDir: { value: sunDir.clone() },
     uDeepColor: { value: new THREE.Color(0x0a4f7d) },
     uFogColor: { value: FOG_COLOR },
-    uFogNear: { value: isTouch ? 900 : 1400 },
-    uFogFar: { value: isTouch ? 1900 : 2900 },
-    uUseReflection: { value: 1 },
-    uSkyColor: { value: new THREE.Color(0x9fc4e8) }
+    uFogNear: { value: 1400 },
+    uFogFar: { value: 2900 }
   },
   vertexShader: `
     uniform mat4 textureMatrix;
@@ -251,8 +249,6 @@ const oceanShader = {
     uniform vec3 uFogColor;
     uniform float uFogNear;
     uniform float uFogFar;
-    uniform float uUseReflection;
-    uniform vec3 uSkyColor;
     varying vec4 vReflectCoord;
     varying vec3 vWorldPos;
     varying vec3 vNormalW;
@@ -265,8 +261,7 @@ const oceanShader = {
       vec3 V = normalize(cameraPosition - vWorldPos);
       vec2 uv = vReflectCoord.xy / vReflectCoord.w;
       uv += N.xz * 0.08;
-      vec3 reflTex = pow(texture2D(tDiffuse, uv).rgb, vec3(2.2));
-      vec3 reflection = mix(uSkyColor, reflTex, uUseReflection);
+      vec3 reflection = pow(texture2D(tDiffuse, uv).rgb, vec3(2.2));
       reflection *= vec3(0.75, 0.88, 1.0);
       float fres = pow(1.0 - max(dot(N, V), 0.0), 5.0);
       fres = mix(0.02, 0.6, fres);
@@ -285,22 +280,16 @@ const oceanShader = {
     }
   `
 };
-const WATER_SIZE = isTouch ? 4000 : 6000;
-const WATER_SEG = isTouch ? 192 : 512;
-const water = new THREE.Reflector(new THREE.PlaneGeometry(WATER_SIZE, WATER_SIZE, WATER_SEG, WATER_SEG), {
+const water = new THREE.Reflector(new THREE.PlaneGeometry(6000, 6000, 512, 512), {
   clipBias: 0.003,
-  textureWidth: isTouch ? 256 : 512,
-  textureHeight: isTouch ? 256 : 512,
+  textureWidth: 512,
+  textureHeight: 512,
   color: 0x7f7f7f,
   shader: oceanShader
 });
 water.rotation.x = -Math.PI / 2;
 water.position.set(worldW / 2, 0, worldH / 2);
 scene.add(water);
-if (isTouch) {
-  water.onBeforeRender = function () {};
-  water.material.uniforms['uUseReflection'].value = 0;
-}
 const outerSea = new THREE.Mesh(
   new THREE.PlaneGeometry(400000, 400000).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ color: FOG_COLOR })
@@ -373,7 +362,7 @@ function islandHeight(is, x, z) {
 }
 
 function buildIsland(is) {
-  const RINGS = isTouch ? 24 : 40, SEGS = isTouch ? 48 : 96;
+  const RINGS = 40, SEGS = 96;
   const pos = [], uv = [], vertMat = [];
   const pushVertex = (x, z) => {
     const h = islandHeight(is, x, z);
@@ -439,7 +428,7 @@ function buildIsland(is) {
   scene.add(foam);
 
   if (is.r >= 250) {
-    const count = Math.min(isTouch ? 30 : 80, Math.floor(is.r / 10));
+    const count = Math.min(80, Math.floor(is.r / 10));
     const coneGeo = new THREE.ConeGeometry(1, 1, 7);
     coneGeo.translate(0, 0.5, 0);
     const trees = new THREE.InstancedMesh(coneGeo, new THREE.MeshStandardMaterial({ color:0x3c5a2e, roughness:1 }), count);
@@ -683,7 +672,7 @@ function frame() {
     boatGroup.rotation.y = rad(boat.heading);
   }
   updateCamera(dt);
-  const seg = WATER_SIZE / WATER_SEG;
+  const seg = 6000 / 512;
   water.position.x = Math.round(camera.position.x / seg) * seg;
   water.position.z = Math.round(camera.position.z / seg) * seg;
   renderer.render(scene, camera);
