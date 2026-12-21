@@ -554,8 +554,8 @@ const canopyGeo = new THREE.IcosahedronGeometry(1, 1);
 const canopyMat = new THREE.MeshStandardMaterial({ color:0x4a5f33, roughness:1 });
 let shrubMax = 0, treeMax = 0;
 for (const is of ISLANDS) {
-  shrubMax += Math.min(400, Math.floor(is.r / 3));
-  if (is.r >= 200) treeMax += Math.min(120, Math.floor(is.r / 12));
+  shrubMax += Math.min(800, Math.floor(is.r / 2));
+  if (is.r >= 150) treeMax += Math.min(300, Math.floor(is.r / 6));
 }
 const shrubs = new THREE.InstancedMesh(shrubGeo, shrubMat, shrubMax);
 const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeMax);
@@ -564,7 +564,7 @@ let shrubN = 0, treeN = 0, canopyN = 0;
 const vegM = new THREE.Matrix4(), vegQ = new THREE.Quaternion(), vegP = new THREE.Vector3(), vegS = new THREE.Vector3();
 const vegC = new THREE.Color();
 for (const is of ISLANDS) {
-  const nShrubs = Math.min(400, Math.floor(is.r / 3));
+  const nShrubs = Math.min(800, Math.floor(is.r / 2));
   for (let i = 0; i < nShrubs && shrubN < shrubMax; i++) {
     const ang = Math.random() * TAU;
     const rr = Math.sqrt(Math.random()) * is.r * 0.85;
@@ -580,8 +580,8 @@ for (const is of ISLANDS) {
     shrubs.setColorAt(shrubN, vegC);
     shrubN++;
   }
-  if (is.r >= 200) {
-    const nTrees = Math.min(120, Math.floor(is.r / 12));
+  if (is.r >= 150) {
+    const nTrees = Math.min(300, Math.floor(is.r / 6));
     for (let i = 0; i < nTrees && treeN < treeMax; i++) {
       const ang = Math.random() * TAU;
       const rr = Math.sqrt(Math.random()) * is.r * 0.75;
@@ -631,8 +631,8 @@ function pushHouse(x, y, z, w, h, d, rot) {
   houseC.push(stC.clone());
 }
 function addSettlement(is) {
-  const clusters = is.r > 500 ? 3 : (is.r > 250 ? 2 : 1);
-  const perCluster = clamp(Math.floor(is.r / 8), 10, 35);
+  const clusters = is.r > 900 ? 5 : (is.r > 500 ? 4 : (is.r > 250 ? 3 : 2));
+  const perCluster = clamp(Math.floor(is.r / 4), 20, 60);
   for (let c = 0; c < clusters; c++) {
     let cx = 0, cz = 0, ch = 0, ok = false;
     for (let t = 0; t < 30; t++) {
@@ -648,7 +648,7 @@ function addSettlement(is) {
     domeM.push(stM.clone());
     pushHouse(cx + 7, ch - 0.3, cz + 4, 3, 11, 3, 0);
     for (let i = 0; i < perCluster; i++) {
-      const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * 45;
+      const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * 60;
       const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
       const h = islandHeight(is, x, z);
       if (h < 1.5) continue;
@@ -821,7 +821,7 @@ function update(dt, t) {
   if (keys['a'] || keys['arrowleft']) steer -= 1;
   if (keys['d'] || keys['arrowright']) steer += 1;
 
-  const MAX_FWD = 30, MAX_REV = 8;
+  const MAX_FWD = 60, MAX_REV = 16;
   if (throttle > 0) boat.speed += 6 * dt;
   else if (throttle < 0) boat.speed -= 8 * dt;
   else boat.speed *= Math.exp(-dt * 0.55);
@@ -843,7 +843,11 @@ function update(dt, t) {
   const rx = Math.cos(rad(boat.heading)), rz = -Math.sin(rad(boat.heading));
   const hR = waveH(boat.x + rx * 1.6, boat.z + rz * 1.6, t);
   const hL = waveH(boat.x - rx * 1.6, boat.z - rz * 1.6, t);
-  boatGroup.position.set(boat.x, waveH(boat.x, boat.z, t), boat.z);
+  let groundY = -Infinity;
+  for (const is of ISLANDS) {
+    if (Math.hypot(boat.x - is.x, boat.z - is.z) < is.r * 1.4) groundY = Math.max(groundY, islandHeight(is, boat.x, boat.z));
+  }
+  boatGroup.position.set(boat.x, Math.max(waveH(boat.x, boat.z, t), groundY), boat.z);
   boatGroup.rotation.y = rad(boat.heading);
   boatGroup.rotation.x = -Math.atan2(hBow - hStern, 8);
   boatGroup.rotation.z = clamp(Math.atan2(hL - hR, 3.2), -0.3, 0.3);
