@@ -181,30 +181,37 @@ water.rotation.x = -Math.PI / 2;
 water.position.set(worldW / 2, 0, worldH / 2);
 scene.add(water);
 
-function noiseCanvas(size, lo, hi) {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d');
-  const img = g.createImageData(size, size);
-  for (let i = 0; i < size * size; i++) {
-    const v = lo + Math.random() * (hi - lo);
-    img.data[i * 4] = v; img.data[i * 4 + 1] = v; img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  return c;
+function loadPBRSet(name) {
+  const loader = new THREE.TextureLoader();
+  const load = (suffix, srgb) => {
+    const t = loader.load('./vendor/textures/' + name + '_' + suffix + '.jpg');
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    if (srgb) t.encoding = THREE.sRGBEncoding;
+    return t;
+  };
+  return {
+    map: load('color', true),
+    normalMap: load('normal', false),
+    roughnessMap: load('rough', false),
+    aoMap: load('ao', false)
+  };
 }
-const detailTex = (() => {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d');
-  g.imageSmoothingEnabled = true;
-  g.drawImage(noiseCanvas(32, 190, 255), 0, 0, 256, 256);
-  g.globalAlpha = 0.45;
-  g.drawImage(noiseCanvas(16, 170, 255), 0, 0, 256, 256);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-})();
+function pbrMaterial(set) {
+  return new THREE.MeshStandardMaterial({
+    map: set.map,
+    normalMap: set.normalMap,
+    roughnessMap: set.roughnessMap,
+    aoMap: set.aoMap,
+    aoMapIntensity: 0.8,
+    roughness: 1,
+    metalness: 0
+  });
+}
+const islandMaterials = [
+  pbrMaterial(loadPBRSet('sand')),
+  pbrMaterial(loadPBRSet('grass')),
+  pbrMaterial(loadPBRSet('rock'))
+];
 const foamTex = (() => {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
@@ -240,24 +247,23 @@ function islandHeight(is, x, z) {
 
 function buildIsland(is) {
   const RINGS = 40, SEGS = 96;
-  const pos = [], col = [], uv = [], idx = [];
-  const cSand = new THREE.Color(0xe8d9a0);
-  const cSandUnder = new THREE.Color(0xb5ab84);
-  const cGrass = new THREE.Color(0x6b7a45);
-  const cGrassDry = new THREE.Color(0x8a8a58);
-  const cRock = new THREE.Color(0x7a7168);
-  const tmp = new THREE.Color();
+  const pos = [], uv = [], vertMat = [];
   const pushVertex = (x, z) => {
     const h = islandHeight(is, x, z);
     pos.push(x, h, z);
-    uv.push(x / 60, z / 60);
-    const ang = Math.atan2(z - is.z, x - is.x);
-    if (h < 0) tmp.copy(cSandUnder);
-    else if (h < 1.2) tmp.copy(cSand);
-    else if (h < 5) tmp.copy(cSand).lerp(cGrass, (h - 1.2) / 3.8);
-    else if (h < is.h * 0.55) tmp.copy(cGrass).lerp(cGrassDry, 0.5 + 0.5 * Math.sin(ang * 11 + is.seed));
-    else tmp.copy(cGrassDry).lerp(cRock, clamp((h - is.h * 0.55) / (is.h * 0.45), 0, 1));
-    col.push(tmp.r, tmp.g, tmp.b);
+    uv.push(x / 10, z / 10);
+    const e = 2;
+    const hx = (islandHeight(is, x + e, z) - islandHeight(is, x - e, z)) / (2 * e);
+    const hz = (islandHeight(is, x, z + e) - islandHeight(is, x, z - e)) / (2 * e);
+    const slope = Math.hypot(hx, hz);
+    const rnd = Math.abs(Math.sin(h * 12.9898 + x * 0.13 + z * 0.07 + is.seed) * 43758.5453) % 1;
+    let m;
+    if (h < 0) m = 0;
+    else if (slope > 0.9 + rnd * 0.4) m = 2;
+    else if (h < 1.5 + rnd * 0.8) m = 0;
+    else if (h > is.h * 0.45 + rnd * is.h * 0.15) m = 2;
+    else m = 1;
+    vertMat.push(m);
   };
   pushVertex(is.x, is.z);
   for (let ring = 1; ring <= RINGS; ring++) {
@@ -268,24 +274,34 @@ function buildIsland(is) {
       pushVertex(is.x + Math.cos(ang) * rr, is.z + Math.sin(ang) * rr);
     }
   }
-  for (let s = 0; s < SEGS; s++) idx.push(0, 1 + (s + 1) % SEGS, 1 + s);
+  const tri = [];
+  for (let s = 0; s < SEGS; s++) tri.push([0, 1 + (s + 1) % SEGS, 1 + s]);
   for (let ring = 1; ring < RINGS; ring++) {
     const a0 = 1 + (ring - 1) * SEGS, b0 = 1 + ring * SEGS;
     for (let s = 0; s < SEGS; s++) {
       const s1 = (s + 1) % SEGS;
-      idx.push(a0 + s, a0 + s1, b0 + s);
-      idx.push(a0 + s1, b0 + s1, b0 + s);
+      tri.push([a0 + s, a0 + s1, b0 + s]);
+      tri.push([a0 + s1, b0 + s1, b0 + s]);
     }
+  }
+  const sorted = [], groups = [];
+  for (let m = 0; m < 3; m++) {
+    const start = sorted.length;
+    for (const t of tri) {
+      const vm = (vertMat[t[0]] + vertMat[t[1]] + vertMat[t[2]]) / 3;
+      const tm = vm < 0.5 ? 0 : (vm > 1.5 ? 2 : 1);
+      if (tm === m) sorted.push(t[0], t[1], t[2]);
+    }
+    groups.push({ start, count: sorted.length - start, m });
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setIndex(idx);
+  geo.setAttribute('uv2', new THREE.Float32BufferAttribute(uv.slice(), 2));
+  geo.setIndex(sorted);
+  for (const g of groups) if (g.count > 0) geo.addGroup(g.start, g.count, g.m);
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-    vertexColors:true, map:detailTex, roughness:0.95, metalness:0
-  }));
+  const mesh = new THREE.Mesh(geo, islandMaterials);
   scene.add(mesh);
 
   const foam = new THREE.Mesh(
@@ -325,7 +341,8 @@ const boatGroup = new THREE.Group();
 boatGroup.rotation.order = 'YXZ';
 {
   const paint = new THREE.MeshPhysicalMaterial({ color:0xf5f3ec, roughness:0.25, metalness:0.05, clearcoat:1, clearcoatRoughness:0.15 });
-  const wood = new THREE.MeshStandardMaterial({ color:0x9a7b4f, roughness:0.6 });
+  const wood = pbrMaterial(loadPBRSet('planks'));
+  for (const key of ['map', 'normalMap', 'roughnessMap', 'aoMap']) wood[key].repeat.set(0.5, 0.5);
   const glass = new THREE.MeshPhysicalMaterial({ color:0x0a1a26, roughness:0.05, metalness:0.9, clearcoat:1 });
   const dark = new THREE.MeshStandardMaterial({ color:0x2c3238, roughness:0.5, metalness:0.4 });
 
