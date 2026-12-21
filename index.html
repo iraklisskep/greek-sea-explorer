@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aegean Explorer — Boat Simulator</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#0b1c2c; font-family:system-ui,-apple-system,sans-serif; }
+  #game { display:block; width:100%; height:100%; cursor:crosshair; }
+  .panel { position:fixed; background:rgba(8,22,36,0.78); border:1px solid rgba(255,255,255,0.16); border-radius:10px; color:#e9f0f6; padding:10px 12px; backdrop-filter:blur(4px); }
+  #stats { top:10px; left:10px; width:220px; font-size:13px; }
+  #stats .row { display:flex; justify-content:space-between; margin:3px 0; }
+  #stats .row span { color:#9fb6c8; }
+  #stats b { font-weight:600; }
+  #trim { width:180px; height:16px; margin:6px 0; display:block; }
+  #status { min-height:16px; margin-top:6px; font-size:12px; color:#ffcf7a; }
+  #rose { top:10px; right:10px; padding:4px; }
+  #logbook { left:10px; bottom:10px; width:330px; max-height:210px; overflow:hidden; font-size:12px; }
+  #logbook .lb-title { color:#ffd97a; font-family:Georgia,serif; font-size:14px; margin-bottom:6px; }
+  #logbook .entry { margin:5px 0; line-height:1.35; color:#d5e2ec; }
+  #logbook .entry b { color:#fff; }
+  #mapbox { right:10px; bottom:10px; padding:8px; text-align:center; }
+  #minimap { display:block; border-radius:6px; }
+  #mapbox.big #minimap { width:440px; height:auto; }
+  #progress { margin-top:6px; font-size:12px; color:#ffd97a; }
+  #banner { position:fixed; top:14%; left:50%; transform:translateX(-50%); text-align:center; opacity:0; transition:opacity 0.6s; pointer-events:none; max-width:520px; }
+  #banner.show { opacity:1; }
+  #banner .b-title { font-family:Georgia,serif; font-size:30px; color:#ffd97a; text-shadow:0 2px 12px #000; }
+  #banner .b-fact { margin-top:8px; font-size:15px; color:#e9f0f6; text-shadow:0 1px 8px #000; line-height:1.4; }
+  .overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(4,12,24,0.82); z-index:20; }
+  .overlay.hidden { display:none; }
+  .card { max-width:560px; background:rgba(10,26,42,0.95); border:1px solid rgba(255,255,255,0.2); border-radius:14px; padding:28px 32px; color:#e9f0f6; text-align:center; }
+  .card h1 { font-family:Georgia,serif; color:#ffd97a; font-size:34px; margin-bottom:6px; }
+  .card h2 { font-family:Georgia,serif; color:#ffd97a; font-size:28px; margin-bottom:10px; }
+  .card p { margin:10px 0; line-height:1.5; font-size:14px; color:#cfe0ec; }
+  .card .keys { display:grid; grid-template-columns:auto auto; gap:5px 14px; margin:14px auto; font-size:13px; text-align:left; width:max-content; }
+  .card .keys b { color:#ffd97a; }
+  .card button, #controls-bar button, #mute { background:#d9a441; color:#1c2733; border:none; border-radius:8px; padding:10px 22px; font-size:15px; font-weight:600; cursor:pointer; }
+  .card button:hover, #controls-bar button:hover { background:#ecc36a; }
+  #controls-bar { position:fixed; bottom:10px; left:50%; transform:translateX(-50%); display:flex; gap:6px; z-index:10; }
+  #controls-bar button { padding:6px 12px; font-size:12px; background:rgba(8,22,36,0.85); color:#ffd97a; border:1px solid rgba(255,217,122,0.4); }
+  #mute { position:fixed; top:10px; right:116px; padding:6px 10px; font-size:14px; z-index:11; background:rgba(8,22,36,0.85); color:#ffd97a; border:1px solid rgba(255,217,122,0.4); }
+  #help { top:130px; left:10px; width:240px; font-size:12px; line-height:1.6; z-index:12; }
+  #help.hidden { display:none; }
+  #help b { color:#ffd97a; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="stats" class="panel">
+  <div class="row"><span>Speed</span><b id="u-speed">0.0 kn</b></div>
+  <div class="row"><span>Heading</span><b id="u-head">0° N</b></div>
+  <div class="row"><span>Sail</span><b id="u-sail">50%</b></div>
+  <canvas id="trim" width="180" height="16"></canvas>
+  <div class="row"><span>Wind</span><b id="u-wind">–</b></div>
+  <div id="status"></div>
+</div>
+<canvas id="rose" class="panel" width="96" height="96"></canvas>
+<button id="mute" title="Toggle sound">🔊</button>
+<div id="help" class="panel hidden">
+  <b>Controls</b><br>
+  A / D or ← / →&nbsp; steer<br>
+  W / S or ↑ / ↓&nbsp; trim sails (turns auto-trim off)<br>
+  T&nbsp; toggle auto-trim<br>
+  SPACE&nbsp; anchor / weigh anchor<br>
+  M&nbsp; enlarge chart<br>
+  H&nbsp; toggle this help<br><br>
+  <b>Sailing tips</b><br>
+  You cannot sail closer than ~40° to the wind. Bear away to build speed. Keep the sail marker inside the green band on the trim bar.
+</div>
+<div id="logbook" class="panel"><div class="lb-title">📖 Ship's log</div><div id="log-entries"></div></div>
+<div id="mapbox" class="panel"><canvas id="minimap" width="220" height="180"></canvas><div id="progress"></div></div>
+<div id="banner"></div>
+<div id="controls-bar">
+  <button id="btn-help">H Help</button>
+  <button id="btn-map">M Chart</button>
+  <button id="btn-auto">T Auto-trim</button>
+  <button id="btn-anchor">␣ Anchor</button>
+</div>
+
+<div id="start" class="overlay">
+  <div class="card">
+    <h1>⚓ Aegean Explorer</h1>
+    <p>Chart the islands of the Greek Sea.</p>
+    <p>You have an old boat, a shifting wind and a blank chart. Fifteen islands are unmarked — sail the Aegean, sight each one and fill your log.</p>
+    <div class="keys">
+      <b>A / D · ← / →</b><span>Steer</span>
+      <b>W / S · ↑ / ↓</b><span>Trim sails</span>
+      <b>T</b><span>Auto-trim on/off</span>
+      <b>SPACE</b><span>Anchor</span>
+      <b>M</b><span>Enlarge chart</span>
+    </div>
+    <p>You cannot sail within ~40° of the wind — bear away to gather way. Mind the trim bar: keep your sail setting in the green band for full power.</p>
+    <button id="btn-start">Set sail</button>
+  </div>
+</div>
+
+<div id="victory" class="overlay hidden">
+  <div class="card">
+    <h2>🏝 Chart complete!</h2>
+    <p>You sighted all fifteen islands of the Aegean.</p>
+    <p id="v-time"></p>
+    <button id="btn-again">Sail again</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+const TAU = Math.PI * 2;
+const rad = d => d * Math.PI / 180;
+const deg = r => r * 180 / Math.PI;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const norm360 = d => { d %= 360; return d < 0 ? d + 360 : d; };
+const angDiff = (a, b) => { let d = norm360(a - b); if (d > 180) d -= 360; return d; };
+const KN = 7.5;
+const COMPASS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const compass = d => COMPASS[Math.round(norm360(d) / 22.5) % 16];
+function mulberry32(seed) {
+  return function () {
+    let t = seed += 0x6D2B79F5;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+const ISLANDS = [
+  { name:'Santorini',  lat:36.393, lon:25.461, r:55,  fact:'A volcanic caldera — its crescent shape is what remains of an enormous eruption around 1600 BC.' },
+  { name:'Mykonos',    lat:37.449, lon:25.326, r:45,  fact:'The “Island of the Winds”, dotted with traditional windmills.' },
+  { name:'Delos',      lat:37.375, lon:25.268, r:22,  fact:'Mythical birthplace of Apollo and Artemis — ancient Greece’s holiest sanctuary.' },
+  { name:'Naxos',      lat:37.101, lon:25.381, r:70,  fact:'The largest of the Cyclades, home of the Portara, a gigantic marble temple doorway.' },
+  { name:'Paros',      lat:37.083, lon:25.150, r:60,  fact:'Parian marble built much of the ancient world, from temples to statues.' },
+  { name:'Antiparos',  lat:36.917, lon:25.217, r:28,  fact:'A tiny neighbour of Paros famous for its stalactite cave.' },
+  { name:'Syros',      lat:37.449, lon:24.948, r:50,  fact:'Ermoupoli, its capital, was one of the Aegean’s great 19th-century ports.' },
+  { name:'Tinos',      lat:37.599, lon:25.167, r:55,  fact:'Home of Panagia Evangelistria, the most important Marian shrine in Greece.' },
+  { name:'Milos',      lat:36.685, lon:24.430, r:65,  fact:'The Venus de Milo was discovered here in 1820.' },
+  { name:'Sifnos',     lat:36.980, lon:24.720, r:35,  fact:'Renowned for its earthenware pottery and slow-cooked culinary tradition.' },
+  { name:'Ios',        lat:36.733, lon:25.327, r:40,  fact:'Tied to the legend that Homer died here and was buried on its shore.' },
+  { name:'Folegandros',lat:36.617, lon:24.883, r:35,  fact:'A dramatic island of sea cliffs and a medieval hilltop village.' },
+  { name:'Amorgos',    lat:36.833, lon:25.900, r:50,  fact:'Home of Hozoviotissa, a monastery clinging to cliffs far above the sea.' },
+  { name:'Crete',      lat:35.240, lon:24.900, r:160, fact:'The largest Greek island and cradle of the Minoan civilisation.' },
+  { name:'Rhodes',     lat:36.430, lon:28.217, r:80,  fact:'Site of the Colossus of Rhodes, one of the Seven Wonders of the Ancient World.' }
+];
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let viewW = innerWidth, viewH = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+function resize() {
+  viewW = innerWidth; viewH = innerHeight;
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = viewW * dpr; canvas.height = viewH * dpr;
+  canvas.style.width = viewW + 'px'; canvas.style.height = viewH + 'px';
+}
+addEventListener('resize', resize); resize();
+
+const S = 300, LON0 = 26.2, LAT0 = 36.6, KX = Math.cos(rad(36.6));
+let worldW = 0, worldH = 0;
+{
+  let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  for (const is of ISLANDS) {
+    is.x = (is.lon - LON0) * KX * S;
+    is.y = (LAT0 - is.lat) * S;
+    minX = Math.min(minX, is.x - is.r * 2.2); maxX = Math.max(maxX, is.x + is.r * 2.2);
+    minY = Math.min(minY, is.y - is.r * 2.2); maxY = Math.max(maxY, is.y + is.r * 2.2);
+  }
+  const M = 260;
+  minX -= M; minY -= M; maxX += M; maxY += M;
+  for (const is of ISLANDS) { is.x -= minX; is.y -= minY; }
+  worldW = maxX - minX; worldH = maxY - minY;
+}
+
+const LAND_COLORS = ['#7d8c5a', '#8a9464', '#97a06b', '#7a8557', '#a39a6b', '#6f8358'];
+const HILL_COLORS = ['#5f6f45', '#6a7548', '#77804f', '#5c6a41'];
+function islandPaths(is, idx) {
+  const rand = mulberry32(9173 + idx * 131);
+  const harms = [];
+  for (let k = 0; k < 4; k++) harms.push({ f: 2 + k * 2 + ((rand() * 2) | 0), a: 0.13 / (k + 1), p: rand() * TAU });
+  const N = 54, raw = [];
+  let maxR = 0;
+  for (let i = 0; i < N; i++) {
+    const a = i / N * TAU; let rr = 1;
+    for (const h of harms) rr += h.a * Math.sin(h.f * a + h.p);
+    raw.push(rr); if (rr > maxR) maxR = rr;
+  }
+  const land = new Path2D(), sand = new Path2D(), hill = new Path2D();
+  for (let i = 0; i < N; i++) {
+    const a = i / N * TAU, rr = raw[i] / maxR;
+    const x = is.x + Math.cos(a) * rr * is.r, y = is.y + Math.sin(a) * rr * is.r;
+    if (i) land.lineTo(x, y); else land.moveTo(x, y);
+    const sx = is.x + Math.cos(a) * rr * is.r * 1.14, sy = is.y + Math.sin(a) * rr * is.r * 1.14;
+    if (i) sand.lineTo(sx, sy); else sand.moveTo(sx, sy);
+    const hx = is.x - is.r * 0.12 + Math.cos(a) * rr * is.r * 0.55;
+    const hy = is.y - is.r * 0.1 + Math.sin(a) * rr * is.r * 0.55;
+    if (i) hill.lineTo(hx, hy); else hill.moveTo(hx, hy);
+  }
+  land.closePath(); sand.closePath(); hill.closePath();
+  is.land = land; is.sand = sand; is.hill = hill;
+  is.landColor = LAND_COLORS[idx % LAND_COLORS.length];
+  is.hillColor = HILL_COLORS[idx % HILL_COLORS.length];
+  is.found = false;
+}
+ISLANDS.forEach(islandPaths);
+
+const seaCanvas = document.createElement('canvas');
+seaCanvas.width = worldW; seaCanvas.height = worldH;
+{
+  const sc = seaCanvas.getContext('2d');
+  const g = sc.createLinearGradient(0, 0, 0, worldH);
+  g.addColorStop(0, '#1a6389'); g.addColorStop(0.5, '#175a80'); g.addColorStop(1, '#114a6c');
+  sc.fillStyle = g; sc.fillRect(0, 0, worldW, worldH);
+  const rand = mulberry32(42);
+  for (let i = 0; i < 5000; i++) {
+    sc.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.025)' : 'rgba(0,20,40,0.03)';
+    sc.fillRect(rand() * worldW, rand() * worldH, 1 + rand() * 3, 1 + rand() * 2);
+  }
+}
+
+const fogCanvas = document.createElement('canvas');
+fogCanvas.width = worldW; fogCanvas.height = worldH;
+const fctx = fogCanvas.getContext('2d');
+fctx.fillStyle = 'rgba(4,12,24,0.95)';
+fctx.fillRect(0, 0, worldW, worldH);
+function reveal(x, y, r) {
+  fctx.save();
+  fctx.globalCompositeOperation = 'destination-out';
+  const g = fctx.createRadialGradient(x, y, r * 0.5, x, y, r);
+  g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  fctx.fillStyle = g;
+  fctx.beginPath(); fctx.arc(x, y, r, 0, TAU); fctx.fill();
+  fctx.restore();
+}
+
+let best = { x: worldW / 2, y: worldH / 2, d: -1e9 };
+for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
+  const x = worldW * i / 10, y = worldH * j / 10;
+  let d = 1e9;
+  for (const is of ISLANDS) d = Math.min(d, Math.hypot(x - is.x, y - is.y) - is.r);
+  const score = d - Math.hypot(x - worldW / 2, y - worldH / 2) * 0.15;
+  if (score > best.d) best = { x, y, d: score };
+}
+let avgX = 0, avgY = 0;
+for (const is of ISLANDS) { avgX += is.x; avgY += is.y; }
+avgX /= ISLANDS.length; avgY /= ISLANDS.length;
+
+const boat = { x: best.x, y: best.y, heading: norm360(deg(Math.atan2(avgX - best.x, -(avgY - best.y)))), speed: 0, rudder: 0, sail: 0.5, anchored: false };
+const wind = { from: 290, speed: 14 };
+const cam = { x: boat.x, y: boat.y };
+const keys = {};
+let autoTrim = true, state = 'start', elapsed = 0, simT = 0;
+let foundCount = 0, agroundTimer = 0, edgeTimer = 0, shoal = false, offBow = 180;
+let wake = [], streaks = [], bannerTimer = null;
+for (let i = 0; i < 80; i++) streaks.push({ x: Math.random() * worldW, y: Math.random() * worldH });
+reveal(boat.x, boat.y, 300);
+
+let actx = null, muted = false;
+function initAudio() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+}
+function tone(freq, dur, type, vol, delay) {
+  if (muted || !actx) return;
+  const t0 = actx.currentTime + (delay || 0);
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type || 'sine'; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol || 0.12, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g); g.connect(actx.destination);
+  o.start(t0); o.stop(t0 + dur + 0.05);
+}
+function chime() { tone(523, 0.25); tone(659, 0.25, 'sine', 0.12, 0.12); tone(784, 0.45, 'sine', 0.12, 0.24); }
+
+const $ = id => document.getElementById(id);
+const elSpeed = $('u-speed'), elHead = $('u-head'), elSail = $('u-sail'), elWind = $('u-wind'), elStatus = $('status');
+const trimCtx = $('trim').getContext('2d');
+const roseCtx = $('rose').getContext('2d');
+const mm = $('minimap'), mmCtx = mm.getContext('2d');
+mm.height = Math.round(220 * worldH / worldW);
+
+function showBanner(is) {
+  const b = $('banner');
+  b.innerHTML = '<div class="b-title">⛵ Land sighted: ' + is.name + '</div><div class="b-fact">' + is.fact + '</div>';
+  b.classList.add('show');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => b.classList.remove('show'), 5200);
+}
+function addLog(is) {
+  const entries = $('log-entries');
+  const div = document.createElement('div');
+  div.className = 'entry';
+  div.innerHTML = '<b>' + is.name + '</b> — ' + is.fact;
+  entries.prepend(div);
+  while (entries.children.length > 6) entries.removeChild(entries.lastChild);
+}
+function fmtTime(s) {
+  const m = Math.floor(s / 60), r = Math.floor(s % 60);
+  return m + ':' + String(r).padStart(2, '0');
+}
+function checkDiscoveries() {
+  for (const is of ISLANDS) {
+    if (is.found) continue;
+    const d = Math.hypot(boat.x - is.x, boat.y - is.y);
+    if (d < is.r * 1.12 + 170) {
+      is.found = true; foundCount++;
+      showBanner(is); addLog(is); chime();
+      if (foundCount === ISLANDS.length) {
+        state = 'won';
+        $('v-time').textContent = 'Your passage took ' + fmtTime(elapsed) + '.';
+        $('victory').classList.remove('hidden');
+      }
+    }
+  }
+}
+
+function update(dt) {
+  simT += dt; elapsed += dt;
+  wind.from = norm360(290 + 25 * Math.sin(simT * 0.021) + 10 * Math.sin(simT * 0.047 + 1.3));
+  wind.speed = clamp(14 + 5 * Math.sin(simT * 0.033 + 0.7) + 2 * Math.sin(simT * 0.11), 6, 24);
+
+  let steer = 0;
+  if (keys['a'] || keys['arrowleft']) steer -= 1;
+  if (keys['d'] || keys['arrowright']) steer += 1;
+  boat.rudder += (steer - boat.rudder) * Math.min(1, dt * 4);
+
+  let trimInput = 0;
+  if (keys['w'] || keys['arrowup']) trimInput += 1;
+  if (keys['s'] || keys['arrowdown']) trimInput -= 1;
+  if (trimInput !== 0) {
+    autoTrim = false;
+    boat.sail = clamp(boat.sail + trimInput * dt * 0.45, 0, 1);
+  } else if (autoTrim) {
+    const opt = clamp(0.12 + offBow / 180 * 0.85, 0.1, 0.97);
+    boat.sail = lerp(boat.sail, opt, 1 - Math.exp(-dt * 3));
+  }
+
+  const authority = clamp(boat.speed / 45, 0, 1);
+  boat.heading = norm360(boat.heading + boat.rudder * 55 * authority * dt);
+
+  offBow = Math.abs(angDiff(wind.from, boat.heading));
+  let eff = 0;
+  if (offBow >= 38) {
+    const t = clamp((offBow - 38) / 142, 0, 1);
+    eff = (0.22 + 0.78 * Math.sin(t * Math.PI)) * clamp((offBow - 38) / 12, 0, 1);
+  }
+  const optimal = clamp(0.12 + offBow / 180 * 0.85, 0.1, 0.97);
+  const trimFactor = clamp(1 - Math.abs(boat.sail - optimal) * 1.6, 0.12, 1);
+  const targetPx = wind.speed * eff * trimFactor * 0.62 * KN;
+  if (boat.anchored) boat.speed *= Math.exp(-dt * 2.5);
+  else boat.speed += (targetPx - boat.speed) * (1 - Math.exp(-dt * 0.5));
+
+  const hd = rad(boat.heading);
+  boat.x += Math.sin(hd) * boat.speed * dt;
+  boat.y += -Math.cos(hd) * boat.speed * dt;
+
+  edgeTimer = Math.max(0, edgeTimer - dt);
+  if (boat.x < 20 || boat.x > worldW - 20 || boat.y < 20 || boat.y > worldH - 20) {
+    boat.x = clamp(boat.x, 20, worldW - 20); boat.y = clamp(boat.y, 20, worldH - 20);
+    boat.speed *= 0.5; edgeTimer = 2.5;
+  }
+
+  agroundTimer = Math.max(0, agroundTimer - dt);
+  shoal = false;
+  for (const is of ISLANDS) {
+    const dx = boat.x - is.x, dy = boat.y - is.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const shore = is.r * 1.14;
+    if (d < shore) {
+      boat.x = is.x + dx / d * shore;
+      boat.y = is.y + dy / d * shore;
+      boat.speed *= 0.25;
+      if (agroundTimer <= 0) tone(70, 0.25, 'square', 0.08);
+      agroundTimer = 2;
+    } else if (d < shore * 1.35) shoal = true;
+  }
+
+  reveal(boat.x, boat.y, 200);
+  checkDiscoveries();
+
+  if (boat.speed > 8 && !boat.anchored) {
+    if (Math.random() < dt * 14) {
+      wake.push({ x: boat.x - Math.sin(hd) * 22, y: boat.y + Math.cos(hd) * 22, r: 2, life: 0, max: 1.8 });
+      if (wake.length > 140) wake.shift();
+    }
+  }
+  for (let i = wake.length - 1; i >= 0; i--) {
+    const p = wake[i]; p.life += dt; p.r += 6 * dt;
+    if (p.life > p.max) wake.splice(i, 1);
+  }
+
+  const wTo = rad(wind.from + 180), wx = Math.sin(wTo), wy = -Math.cos(wTo);
+  for (const p of streaks) {
+    p.x += wx * wind.speed * 2.2 * dt;
+    p.y += wy * wind.speed * 2.2 * dt;
+    if (p.x < -40) p.x = worldW + 40; if (p.x > worldW + 40) p.x = -40;
+    if (p.y < -40) p.y = worldH + 40; if (p.y > worldH + 40) p.y = -40;
+  }
+  updateHud();
+}
+
+function updateHud() {
+  elSpeed.textContent = (boat.speed / KN).toFixed(1) + ' kn';
+  elHead.textContent = Math.round(boat.heading) + '° ' + compass(boat.heading);
+  elSail.textContent = Math.round(boat.sail * 100) + '%' + (autoTrim ? ' auto' : '');
+  elWind.textContent = Math.round(wind.speed) + ' kn from ' + compass(wind.from);
+  if (agroundTimer > 0) elStatus.textContent = '⚠ Aground! Steer away and build speed to refloat.';
+  else if (edgeTimer > 0) elStatus.textContent = 'Edge of the chart — turn back.';
+  else if (shoal) elStatus.textContent = 'Shoal water — reef ahead!';
+  else if (offBow < 38 && boat.sail > 0.05 && !boat.anchored) elStatus.textContent = 'In irons: too close to the wind — bear away!';
+  else elStatus.textContent = '';
+  $('progress').textContent = 'Charted ' + foundCount + ' / ' + ISLANDS.length + ' islands · ' + fmtTime(elapsed);
+
+  const tc = trimCtx, tw = 180, th = 16;
+  tc.clearRect(0, 0, tw, th);
+  tc.fillStyle = 'rgba(255,255,255,0.12)'; tc.fillRect(0, 0, tw, th);
+  const optimal = clamp(0.12 + offBow / 180 * 0.85, 0.1, 0.97);
+  tc.fillStyle = 'rgba(90,220,130,0.45)';
+  tc.fillRect((optimal - 0.07) * tw, 0, 0.14 * tw, th);
+  const inBand = Math.abs(boat.sail - optimal) <= 0.07;
+  tc.fillStyle = inBand ? '#7dffa8' : '#ff8a7a';
+  tc.fillRect(boat.sail * tw - 2, 0, 4, th);
+
+  const rc = roseCtx;
+  rc.clearRect(0, 0, 96, 96);
+  rc.save(); rc.translate(48, 48);
+  rc.strokeStyle = 'rgba(255,255,255,0.35)';
+  rc.beginPath(); rc.arc(0, 0, 40, 0, TAU); rc.stroke();
+  rc.fillStyle = '#ffd97a'; rc.font = '10px Georgia'; rc.textAlign = 'center';
+  rc.fillText('N', 0, -44);
+  rc.save(); rc.rotate(rad(wind.from + 180));
+  rc.strokeStyle = '#7cc4ff'; rc.lineWidth = 3;
+  rc.beginPath(); rc.moveTo(0, 26); rc.lineTo(0, -24); rc.stroke();
+  rc.fillStyle = '#7cc4ff';
+  rc.beginPath(); rc.moveTo(0, -34); rc.lineTo(-6, -22); rc.lineTo(6, -22); rc.closePath(); rc.fill();
+  rc.restore();
+  rc.save(); rc.rotate(rad(boat.heading));
+  rc.strokeStyle = '#ffd97a'; rc.lineWidth = 2;
+  rc.beginPath(); rc.moveTo(0, 14); rc.lineTo(0, -14); rc.stroke();
+  rc.fillStyle = '#ffd97a';
+  rc.beginPath(); rc.moveTo(0, -20); rc.lineTo(-4, -12); rc.lineTo(4, -12); rc.closePath(); rc.fill();
+  rc.restore();
+  rc.restore();
+
+  const s = mm.width / worldW;
+  mmCtx.fillStyle = '#14506e'; mmCtx.fillRect(0, 0, mm.width, mm.height);
+  mmCtx.globalAlpha = 0.92;
+  mmCtx.drawImage(fogCanvas, 0, 0, mm.width, mm.height);
+  mmCtx.globalAlpha = 1;
+  for (const is of ISLANDS) {
+    if (!is.found) continue;
+    mmCtx.fillStyle = '#ffd97a';
+    mmCtx.beginPath(); mmCtx.arc(is.x * s, is.y * s, 3, 0, TAU); mmCtx.fill();
+  }
+  mmCtx.strokeStyle = 'rgba(255,255,255,0.4)';
+  mmCtx.lineWidth = 1;
+  mmCtx.strokeRect((cam.x - viewW / 2) * s, (cam.y - viewH / 2) * s, viewW * s, viewH * s);
+  mmCtx.save();
+  mmCtx.translate(boat.x * s, boat.y * s); mmCtx.rotate(rad(boat.heading));
+  mmCtx.fillStyle = '#ffffff';
+  mmCtx.beginPath(); mmCtx.moveTo(0, -5); mmCtx.lineTo(3.5, 4); mmCtx.lineTo(-3.5, 4); mmCtx.closePath(); mmCtx.fill();
+  mmCtx.restore();
+}
+
+function drawBoat() {
+  ctx.save();
+  ctx.translate(boat.x, boat.y);
+  ctx.rotate(rad(boat.heading));
+  const L = 26, W = 9;
+  ctx.beginPath();
+  ctx.moveTo(0, -L);
+  ctx.quadraticCurveTo(W * 0.9, -L * 0.35, W * 0.75, L * 0.45);
+  ctx.quadraticCurveTo(W * 0.5, L * 0.85, 0, L * 0.9);
+  ctx.quadraticCurveTo(-W * 0.5, L * 0.85, -W * 0.75, L * 0.45);
+  ctx.quadraticCurveTo(-W * 0.9, -L * 0.35, 0, -L);
+  ctx.closePath();
+  ctx.fillStyle = '#f4f1e8'; ctx.fill();
+  ctx.lineWidth = 1.5; ctx.strokeStyle = '#33404d'; ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(0, -L * 0.72);
+  ctx.quadraticCurveTo(W * 0.55, -L * 0.2, W * 0.45, L * 0.4);
+  ctx.quadraticCurveTo(W * 0.3, L * 0.62, 0, L * 0.66);
+  ctx.quadraticCurveTo(-W * 0.3, L * 0.62, -W * 0.45, L * 0.4);
+  ctx.quadraticCurveTo(-W * 0.55, -L * 0.2, 0, -L * 0.72);
+  ctx.closePath();
+  ctx.fillStyle = '#c9b18a'; ctx.fill();
+  ctx.fillStyle = '#e8e2d2';
+  ctx.fillRect(-4, -2, 8, 10);
+  ctx.strokeStyle = '#33404d'; ctx.lineWidth = 1;
+  ctx.strokeRect(-4, -2, 8, 10);
+  ctx.fillStyle = '#8a6f4d';
+  ctx.fillRect(-3.5, 10, 7, 5);
+  const side = angDiff(wind.from, boat.heading) > 0 ? -1 : 1;
+  const a = rad(8 + boat.sail * 65);
+  const bx = side * Math.sin(a) * 26, by = Math.cos(a) * 26;
+  ctx.beginPath();
+  ctx.moveTo(0, -6);
+  ctx.quadraticCurveTo(bx * 0.5 + side * 12 * (1 - boat.sail * 0.5), by * 0.5, bx, by);
+  ctx.lineTo(0, 6);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(250,250,244,0.92)'; ctx.fill();
+  ctx.strokeStyle = '#9a9a8a'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.strokeStyle = '#6b4f2a'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(bx, by); ctx.stroke();
+  ctx.fillStyle = '#333';
+  ctx.beginPath(); ctx.arc(0, 0, 2.2, 0, TAU); ctx.fill();
+  if (boat.anchored) {
+    ctx.strokeStyle = '#c33'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(0, 20, 4, 0, TAU); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function render(dt) {
+  const k = 1 - Math.exp(-dt * 4);
+  cam.x = lerp(cam.x, boat.x, k); cam.y = lerp(cam.y, boat.y, k);
+  if (worldW > viewW) cam.x = clamp(cam.x, viewW / 2, worldW - viewW / 2); else cam.x = worldW / 2;
+  if (worldH > viewH) cam.y = clamp(cam.y, viewH / 2, worldH - viewH / 2); else cam.y = worldH / 2;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#0b1c2c';
+  ctx.fillRect(0, 0, viewW, viewH);
+  ctx.save();
+  ctx.translate(viewW / 2 - cam.x, viewH / 2 - cam.y);
+
+  ctx.drawImage(seaCanvas, 0, 0);
+
+  const wTo = rad(wind.from + 180), wx = Math.sin(wTo), wy = -Math.cos(wTo);
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for (const p of streaks) {
+    if (p.x < cam.x - viewW / 2 - 30 || p.x > cam.x + viewW / 2 + 30 || p.y < cam.y - viewH / 2 - 30 || p.y > cam.y + viewH / 2 + 30) continue;
+    ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - wx * 14, p.y - wy * 14);
+  }
+  ctx.stroke();
+
+  for (const is of ISLANDS) {
+    if (is.x + is.r * 2.2 < cam.x - viewW / 2 || is.x - is.r * 2.2 > cam.x + viewW / 2 ||
+        is.y + is.r * 2.2 < cam.y - viewH / 2 || is.y - is.r * 2.2 > cam.y + viewH / 2) continue;
+    const g = ctx.createRadialGradient(is.x, is.y, is.r * 0.8, is.x, is.y, is.r * 2.1);
+    g.addColorStop(0, 'rgba(90,205,210,0.35)');
+    g.addColorStop(1, 'rgba(90,205,210,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(is.x, is.y, is.r * 2.1, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#e6d5a8'; ctx.fill(is.sand);
+    ctx.fillStyle = is.landColor; ctx.fill(is.land);
+    ctx.fillStyle = is.hillColor; ctx.fill(is.hill);
+    if (is.found) {
+      ctx.fillStyle = 'rgba(255,240,200,0.95)';
+      ctx.font = 'italic 14px Georgia'; ctx.textAlign = 'center';
+      ctx.fillText(is.name, is.x, is.y - is.r * 1.35 - 6);
+    }
+  }
+
+  for (const p of wake) {
+    ctx.fillStyle = 'rgba(255,255,255,' + (0.35 * (1 - p.life / p.max)).toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill();
+  }
+
+  drawBoat();
+  ctx.drawImage(fogCanvas, 0, 0);
+  ctx.restore();
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (state === 'sailing') update(dt);
+  render(dt);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+  keys[k] = true;
+  if (e.repeat) return;
+  if (k === ' ') { boat.anchored = !boat.anchored; tone(300, 0.08, 'sine', 0.05); }
+  if (k === 't') autoTrim = !autoTrim;
+  if (k === 'm') $('mapbox').classList.toggle('big');
+  if (k === 'h') $('help').classList.toggle('hidden');
+});
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+$('btn-start').addEventListener('click', () => {
+  initAudio();
+  $('start').classList.add('hidden');
+  state = 'sailing';
+  last = performance.now();
+});
+$('btn-again').addEventListener('click', () => location.reload());
+$('btn-help').addEventListener('click', () => $('help').classList.toggle('hidden'));
+$('btn-map').addEventListener('click', () => $('mapbox').classList.toggle('big'));
+$('btn-auto').addEventListener('click', () => { autoTrim = !autoTrim; });
+$('btn-anchor').addEventListener('click', () => { boat.anchored = !boat.anchored; });
+$('mute').addEventListener('click', () => {
+  muted = !muted;
+  $('mute').textContent = muted ? '🔇' : '🔊';
+});
+</script>
+</body>
+</html>
