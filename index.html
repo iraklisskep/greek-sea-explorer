@@ -90,6 +90,15 @@
 <script src="./vendor/Reflector.js"></script>
 <script src="./vendor/Sky.js"></script>
 <script src="./vendor/RGBELoader.js"></script>
+<script src="./vendor/postprocessing/Pass.js"></script>
+<script src="./vendor/postprocessing/EffectComposer.js"></script>
+<script src="./vendor/postprocessing/RenderPass.js"></script>
+<script src="./vendor/postprocessing/ShaderPass.js"></script>
+<script src="./vendor/postprocessing/MaskPass.js"></script>
+<script src="./vendor/postprocessing/UnrealBloomPass.js"></script>
+<script src="./vendor/shaders/CopyShader.js"></script>
+<script src="./vendor/shaders/LuminosityHighPassShader.js"></script>
+<script src="./vendor/shaders/GammaCorrectionShader.js"></script>
 <script>
 'use strict';
 const TAU = Math.PI * 2;
@@ -132,6 +141,7 @@ let worldW = 0, worldH = 0;
     is.h = clamp(is.r * 0.22, 35, 260);
     is.seed = Math.random() * 100;
     is.found = false;
+    is.cliff = is.name === 'Santorini' ? 0.7 : 0.7 + Math.random() * 0.9;
     minX = Math.min(minX, is.x - is.r * 1.6); maxX = Math.max(maxX, is.x + is.r * 1.6);
     minY = Math.min(minY, is.z - is.r * 1.6); maxY = Math.max(maxY, is.z + is.r * 1.6);
   }
@@ -156,6 +166,10 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.55;
+const usePost = !isTouch;
+renderer.shadowMap.enabled = usePost;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+let composer = null;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -165,6 +179,7 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  if (composer) composer.setSize(innerWidth, innerHeight);
 });
 
 const sunDir = new THREE.Vector3().setFromSphericalCoords(1, rad(90 - 50), rad(135));
@@ -179,7 +194,18 @@ scene.add(sky);
 
 const sunLight = new THREE.DirectionalLight(0xfff4e0, 1.6);
 sunLight.position.copy(sunDir).multiplyScalar(1000);
+sunLight.castShadow = usePost;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.left = -200;
+sunLight.shadow.camera.right = 200;
+sunLight.shadow.camera.top = 200;
+sunLight.shadow.camera.bottom = -200;
+sunLight.shadow.camera.near = 1;
+sunLight.shadow.camera.far = 1500;
+sunLight.shadow.bias = -0.0005;
+sunLight.shadow.camera.updateProjectionMatrix();
 scene.add(sunLight);
+scene.add(sunLight.target);
 
 new THREE.RGBELoader().load('./vendor/quarry.hdr', texture => {
   texture.mapping = THREE.EquirectangularReflectionMapping;
@@ -323,7 +349,7 @@ const outerSea = new THREE.Mesh(
 outerSea.position.set(worldW / 2, -2, worldH / 2);
 scene.add(outerSea);
 
-function loadPBRSet(name) {
+function loadPBRSet(name, withAO) {
   const loader = new THREE.TextureLoader();
   const load = (suffix, srgb) => {
     const t = loader.load('./vendor/textures/' + name + '_' + suffix + '.jpg');
@@ -331,12 +357,13 @@ function loadPBRSet(name) {
     if (srgb) t.encoding = THREE.sRGBEncoding;
     return t;
   };
-  return {
+  const set = {
     map: load('color', true),
     normalMap: load('normal', false),
-    roughnessMap: load('rough', false),
-    aoMap: load('ao', false)
+    roughnessMap: load('rough', false)
   };
+  if (withAO !== false) set.aoMap = load('ao', false);
+  return set;
 }
 function pbrMaterial(set) {
   return new THREE.MeshStandardMaterial({
@@ -395,8 +422,9 @@ function islandHeight(is, x, z) {
   const Re = is.r * islandEdge(is, ang);
   if (d < Re) {
     const t = d / Re;
-    let h = is.h * Math.pow(1 - t * t, 1.25);
+    let h = is.h * Math.pow(1 - t * t, is.cliff);
     h += is.h * 0.35 * (fbm(x / (is.r * 0.5) + is.seed, z / (is.r * 0.5) + is.seed, 5) - 0.5) * (1 - t);
+    if (is.name === 'Santorini') h -= is.h * 1.1 * Math.exp(-(t * 2.4) * (t * 2.4));
     return h;
   }
   return Math.max(-12 * (d - Re) / (is.r * 0.3), -45);
@@ -463,10 +491,59 @@ function buildIsland(is) {
   for (const g of groups) if (g.count > 0) geo.addGroup(g.start, g.count, g.m);
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, islandMaterials);
+  mesh.castShadow = usePost;
+  mesh.receiveShadow = usePost;
   scene.add(mesh);
 
 }
 ISLANDS.forEach(buildIsland);
+
+const marbleMat = pbrMaterial(loadPBRSet('marble', false));
+function addColumn(parent, x, y, z, h, r, tilt) {
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.9, r, h, 12), marbleMat);
+  shaft.position.set(x, y + h / 2, z);
+  if (tilt) shaft.rotation.z = tilt;
+  shaft.castShadow = usePost; shaft.receiveShadow = usePost;
+  parent.add(shaft);
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(r * 2.6, r * 0.5, r * 2.6), marbleMat);
+  cap.position.set(x, y + h + r * 0.25, z);
+  cap.castShadow = usePost;
+  parent.add(cap);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(r * 2.8, r * 0.4, r * 2.8), marbleMat);
+  base.position.set(x, y + r * 0.2, z);
+  base.receiveShadow = usePost;
+  parent.add(base);
+}
+function addRuin(is, count) {
+  const g = new THREE.Group();
+  let placed = 0, tries = 0;
+  while (placed < count && tries < 50) {
+    tries++;
+    const ang = Math.random() * TAU;
+    const rr = Math.sqrt(Math.random()) * is.r * 0.55;
+    const x = is.x + Math.cos(ang) * rr, z = is.z + Math.sin(ang) * rr;
+    const h = islandHeight(is, x, z);
+    if (h < 2.5) continue;
+    addColumn(g, x, h - 0.3, z, 3 + Math.random() * 4, 0.35 + Math.random() * 0.15, Math.random() < 0.3 ? (Math.random() - 0.5) * 0.25 : 0);
+    placed++;
+  }
+  scene.add(g);
+}
+ISLANDS.forEach(is => addRuin(is, is.name === 'Delos' ? 10 : 3));
+{
+  const is = ISLANDS.find(i => i.name === 'Naxos');
+  const ang = 0.8, rr = is.r * 0.92;
+  const x = is.x + Math.cos(ang) * rr, z = is.z + Math.sin(ang) * rr;
+  const h = Math.max(islandHeight(is, x, z), 0.5);
+  const g = new THREE.Group();
+  addColumn(g, x - 2.5, h - 0.3, z, 8, 0.5, 0);
+  addColumn(g, x + 2.5, h - 0.3, z, 8, 0.5, 0);
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(7, 0.8, 1.4), marbleMat);
+  lintel.position.set(x, h + 8.2, z);
+  lintel.castShadow = usePost;
+  g.add(lintel);
+  scene.add(g);
+}
 
 const boatGroup = new THREE.Group();
 boatGroup.rotation.order = 'YXZ';
@@ -520,6 +597,7 @@ boatGroup.rotation.order = 'YXZ';
   boatGroup.add(shaft);
 }
 scene.add(boatGroup);
+boatGroup.traverse(o => { if (o.isMesh) { o.castShadow = usePost; o.receiveShadow = usePost; } });
 
 function wakeTexture() {
   const c = document.createElement('canvas');
@@ -631,19 +709,6 @@ function update(dt, t) {
   boat.x += fx * boat.speed * dt;
   boat.z += fz * boat.speed * dt;
 
-  boat.x = clamp(boat.x, 60, worldW - 60);
-  boat.z = clamp(boat.z, 60, worldH - 60);
-
-  for (const is of ISLANDS) {
-    const dx = boat.x - is.x, dz = boat.z - is.z;
-    const d = Math.hypot(dx, dz) || 1;
-    const shore = is.r * 1.35;
-    if (d < shore) {
-      boat.x = is.x + dx / d * shore;
-      boat.z = is.z + dz / d * shore;
-      boat.speed *= 0.3;
-    }
-  }
   checkDiscoveries();
 
   const fx2 = fx, fz2 = fz;
@@ -674,6 +739,12 @@ function updateCamera(dt) {
   camera.lookAt(camTarget);
 }
 
+if (usePost) {
+  composer = new THREE.EffectComposer(renderer);
+  composer.addPass(new THREE.RenderPass(scene, camera));
+  composer.addPass(new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.35, 0.5, 0.85));
+  composer.addPass(new THREE.ShaderPass(THREE.GammaCorrectionShader));
+}
 const clock = new THREE.Clock();
 let simT = 0;
 function frame() {
@@ -690,7 +761,9 @@ function frame() {
   const seg = 6000 / WATER_SEG;
   water.position.x = Math.round(camera.position.x / seg) * seg;
   water.position.z = Math.round(camera.position.z / seg) * seg;
-  renderer.render(scene, camera);
+  sunLight.target.position.set(boat.x, 0, boat.z);
+  sunLight.position.set(boat.x + sunDir.x * 600, sunDir.y * 600, boat.z + sunDir.z * 600);
+  if (composer) composer.render(); else renderer.render(scene, camera);
 }
 camera.position.set(boat.x, 8, boat.z - 17);
 frame();
